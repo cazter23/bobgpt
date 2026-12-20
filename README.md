@@ -45,6 +45,16 @@ Open **Preferences** at the bottom-left of the sidebar to customize the app acro
 
 ### 2. Launch BobGPT
 
+#### Option A — Single-file download (easiest, no Node.js required)
+1. Download the binary for your system from the [**Releases**](https://github.com/cazter23/bobgpt/releases/latest) page:
+   - **Windows:** `bobgpt-windows-amd64.exe` — double-click to launch
+   - **Linux:** `bobgpt-linux-amd64` — run `chmod +x bobgpt-linux-amd64 && ./bobgpt-linux-amd64`
+   - **macOS:** `bobgpt-macos-arm64` (Apple Silicon) or `bobgpt-macos-amd64` (Intel)
+2. Your browser opens automatically to `http://localhost:5173`. Keep the window open while chatting (press `Ctrl+C` to stop).
+3. Optional flags: `--port 8080` (or `BOBGPT_PORT=8080`) to use a different fixed port, `--no-open` to start the server without opening a browser.
+
+#### Option B — Run from source (with Node.js)
+
 You'll need [Node.js](https://nodejs.org/) installed. The first time only, open a terminal in this folder and run:
 
 ```bash

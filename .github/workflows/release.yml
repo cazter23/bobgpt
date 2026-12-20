@@ -1,0 +1,78 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+
+      - name: Install dependencies & verify build
+        run: |
+          npm ci
+          npm run check
+
+      - name: Embed built app into launcher
+        run: |
+          rm -rf launcher/dist
+          cp -r dist launcher/dist
+
+      - name: Build single-file binaries
+        working-directory: launcher
+        run: |
+          mkdir -p ../release
+          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -ldflags="-s -w" -o ../release/bobgpt-windows-amd64.exe .
+          CGO_ENABLED=0 GOOS=linux   GOARCH=amd64 go build -ldflags="-s -w" -o ../release/bobgpt-linux-amd64 .
+          CGO_ENABLED=0 GOOS=darwin  GOARCH=arm64 go build -ldflags="-s -w" -o ../release/bobgpt-macos-arm64 .
+          CGO_ENABLED=0 GOOS=darwin  GOARCH=amd64 go build -ldflags="-s -w" -o ../release/bobgpt-macos-amd64 .
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          body: |
+            ## BobGPT — Standalone Single-File Release
+
+            No Node.js or `npm install` required — download the binary for your OS and run it to open BobGPT in your browser at `http://localhost:5173`.
+
+            ### Quick start
+            1. In **LM Studio**, open **Model Server** (or **Developer**), turn on **Enable CORS**, and start the server on port `1234`.
+            2. Download and run the file for your system:
+               - **Windows:** `bobgpt-windows-amd64.exe` (double-click to launch)
+               - **Linux:** `bobgpt-linux-amd64` (`chmod +x bobgpt-linux-amd64 && ./bobgpt-linux-amd64`)
+               - **macOS (Apple Silicon):** `bobgpt-macos-arm64`
+               - **macOS (Intel):** `bobgpt-macos-amd64`
+            3. Optional flags: `--port 8080` (or `BOBGPT_PORT=8080`) to pick a different fixed port, `--no-open` to start the server without opening a browser.
+
+            ### Highlights
+            - **5 visual styles** (*Default*, *Dot Grid*, *Brutalist*, *Frosted*, *Neon*), 9 colour themes + custom picker, Light/Dark/System, and bundled sans/serif/monospace fonts
+            - **Tabbed Preferences** (*Look*, *Text* with live preview, *General*)
+            - **LM Studio model loader & settings** with log-scaled **Context length slider** and live **memory-fit warning**
+            - **Organized sidebar** with date grouping (*Today*, *Yesterday*, *Previous 7 days*, *Older*), folders with counts and 1-click `+`, and **Move to folder** submenu
+            - **100% local & private** — strict CSP, bundled assets, incognito mode, image attachments, prompt queue, and JSON backup/restore
+          files: |
+            release/bobgpt-windows-amd64.exe
+            release/bobgpt-linux-amd64
+            release/bobgpt-macos-arm64
+            release/bobgpt-macos-amd64
