@@ -40,6 +40,46 @@ export type LoadOptions = {
   keepInMemory?: boolean; // off unless true (LM Studio's own default is on)
 };
 
+export type MemoryEstimate = {
+  totalBytes: number;
+  vramBytes: number;
+  contextBytes: number;
+  passesGuardrails: boolean;
+  confidence: 'high' | 'low';
+};
+
+export const MIN_CONTEXT = 512;
+export const CONTEXT_SLIDER_MAX = 1000;
+
+/** Log-scaled slider position (0..1000) so common sizes (2K–32K) stay easy to pick even on 128K+ models. */
+export function contextToSlider(ctx: number, max: number): number {
+  if (max <= MIN_CONTEXT) return 0;
+  const clamped = Math.min(max, Math.max(MIN_CONTEXT, ctx));
+  return Math.round((CONTEXT_SLIDER_MAX * Math.log(clamped / MIN_CONTEXT)) / Math.log(max / MIN_CONTEXT));
+}
+
+export function sliderToContext(pos: number, max: number): number {
+  if (pos <= 0 || max <= MIN_CONTEXT) return MIN_CONTEXT;
+  if (pos >= CONTEXT_SLIDER_MAX) return max;
+  const raw = MIN_CONTEXT * Math.pow(max / MIN_CONTEXT, pos / CONTEXT_SLIDER_MAX);
+  const step = raw < 4096 ? 512 : raw < 16384 ? 1024 : raw < 65536 ? 2048 : 4096;
+  return Math.min(max, Math.max(MIN_CONTEXT, Math.round(raw / step) * step));
+}
+
+export function formatMemoryBytes(bytes: number): string {
+  const gb = bytes / 1024 ** 3;
+  return gb >= 1 ? `${gb.toFixed(gb >= 10 ? 1 : 2)} GB` : `${Math.round(bytes / 1024 ** 2)} MB`;
+}
+
+function buildLoadConfig(options: LoadOptions) {
+  const config: { contextLength?: number; gpu?: { ratio: number }; keepModelInMemory: boolean } = {
+    keepModelInMemory: options.keepInMemory === true,
+  };
+  if (options.contextLength) config.contextLength = options.contextLength;
+  if (options.gpuOffload !== undefined) config.gpu = { ratio: options.gpuOffload };
+  return config;
+}
+
 /** Downloaded chat models (embedding models are not included). */
 export function listChatModels(): Promise<ModelOption[]> {
   return sdk(async (c) => {
@@ -76,13 +116,26 @@ export function swapModel(
 ): Promise<void> {
   return sdk(async (c) => {
     for (const model of await c.llm.listLoaded()) await model.unload();
-    const config: { contextLength?: number; gpu?: { ratio: number }; keepModelInMemory: boolean } = {
-      keepModelInMemory: options.keepInMemory === true,
-    };
-    if (options.contextLength) config.contextLength = options.contextLength;
-    if (options.gpuOffload !== undefined) config.gpu = { ratio: options.gpuOffload };
-    await c.llm.load(key, { config, onProgress, signal });
+    await c.llm.load(key, { config: buildLoadConfig(options), onProgress, signal });
   });
+}
+
+/** Asks LM Studio how much memory the model would need with these load settings, and whether it fits. */
+export async function estimateModelMemory(key: string, options: LoadOptions): Promise<MemoryEstimate | null> {
+  try {
+    return await sdk(async (c) => {
+      const res = await c.llm.estimateResourcesUsage(key, buildLoadConfig(options));
+      return {
+        totalBytes: res.memory.totalBytes,
+        vramBytes: res.memory.totalVramBytes,
+        contextBytes: res.memory.contextBytes,
+        passesGuardrails: res.passesGuardrails,
+        confidence: res.memory.confidence,
+      };
+    });
+  } catch {
+    return null; // older LM Studio or disconnected: skip the estimate silently
+  }
 }
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));

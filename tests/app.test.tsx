@@ -12,13 +12,18 @@ import { bot, chat, user as userMsg } from './helpers';
 const sdk = vi.hoisted(() => ({
   loaded: { identifier: 'test-model', key: 'test-model', contextLength: 8192, vision: false },
 }));
-vi.mock('../src/lmstudio', () => ({
-  listLoaded: vi.fn(async () => [sdk.loaded]),
-  listChatModels: vi.fn(async () => []),
-  swapModel: vi.fn(async () => {}),
-  ensureNothingLoaded: vi.fn(async () => true),
-  tokenCounter: () => async (text: string) => text.length, // one token per character
-}));
+vi.mock('../src/lmstudio', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/lmstudio')>();
+  return {
+    ...actual,
+    listLoaded: vi.fn(async () => [sdk.loaded]),
+    listChatModels: vi.fn(async () => []),
+    swapModel: vi.fn(async () => {}),
+    ensureNothingLoaded: vi.fn(async () => true),
+    estimateModelMemory: vi.fn(async () => null),
+    tokenCounter: () => async (text: string) => text.length, // one token per character
+  };
+});
 
 let server: FakeServer;
 let typist: ReturnType<typeof userEvent.setup>;
@@ -332,6 +337,7 @@ describe('preferences', () => {
     const view = start();
     const root = document.documentElement;
     await typist.click(button('Preferences'));
+    await typist.click(await screen.findByRole('tab', { name: 'Text' }));
     const field = (await screen.findByText('Line spacing')).closest('.field') as HTMLElement;
     const choose = (name: string) => typist.click(within(field).getByRole('button', { name }));
     const saved = () => JSON.parse(localStorage.getItem('homegpt-settings')!).lineSpacing;
@@ -352,6 +358,57 @@ describe('preferences', () => {
     root.removeAttribute('data-spacing');
     start({ settings: { lineSpacing: 'relaxed' } });
     await waitFor(() => expect(root.getAttribute('data-spacing')).toBe('relaxed'));
+  });
+
+  it('style: choosing an option changes the page, is saved, and is still there after a restart', async () => {
+    const view = start();
+    const root = document.documentElement;
+    await typist.click(button('Preferences'));
+    const field = (await screen.findByText('Style')).closest('.field') as HTMLElement;
+    const choose = (name: string) => typist.click(within(field).getByRole('button', { name }));
+    const saved = () => JSON.parse(localStorage.getItem('homegpt-settings')!).style;
+
+    expect(within(field).getByRole('button', { name: 'Default' }).getAttribute('aria-pressed')).toBe('true');
+    expect(root.getAttribute('data-style')).toBe('default');
+
+    for (const [label, id] of [
+      ['Dot Grid', 'grid'],
+      ['Brutalist', 'brutalist'],
+      ['Frosted', 'frosted'],
+      ['Neon', 'neon'],
+    ]) {
+      await choose(label);
+      expect(root.getAttribute('data-style')).toBe(id);
+      await waitFor(() => expect(saved()).toBe(id));
+      expect(within(field).getByRole('button', { name: label }).getAttribute('aria-pressed')).toBe('true');
+    }
+
+    view.unmount();
+    root.removeAttribute('data-style');
+    start({ settings: { style: 'neon' } });
+    await waitFor(() => expect(root.getAttribute('data-style')).toBe('neon'));
+  });
+
+  it('tabs organize Look, Text (with grouped fonts and preview), and General settings', async () => {
+    start();
+    await typist.click(button('Preferences'));
+
+    // Default tab is Look
+    expect(screen.getByRole('tab', { name: 'Look' }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByText('Style')).toBeTruthy();
+
+    // Text tab has live preview and grouped font options
+    await typist.click(screen.getByRole('tab', { name: 'Text' }));
+    expect(screen.getByLabelText('Text preview')).toBeTruthy();
+    const textFontSelect = screen.getByLabelText('Text font');
+    expect(textFontSelect.querySelectorAll('optgroup').length).toBe(3);
+
+    // General tab groups Chat display (Thinking + dial + speed), Behaviour, and Your data
+    await typist.click(screen.getByRole('tab', { name: 'General' }));
+    expect(screen.getByText('Chat display')).toBeTruthy();
+    expect(screen.getByText('Thinking (reasoning models)')).toBeTruthy();
+    expect(screen.getByText('Behaviour')).toBeTruthy();
+    expect(screen.getByText('Your data')).toBeTruthy();
   });
 });
 
@@ -514,7 +571,7 @@ describe('keyboard shortcuts', () => {
     await typist.click(await screen.findByText('Alpha'));
     await screen.findByText('reply alpha');
     await typist.click(button('Preferences'));
-    await screen.findByText('Line spacing');
+    await screen.findByRole('dialog', { name: 'Preferences' });
     alt('KeyN');
     await new Promise((r) => setTimeout(r, 50));
     expect(screen.getByText('reply alpha')).toBeTruthy();
@@ -703,6 +760,45 @@ describe('New chat in folder', () => {
     await typist.click(within(dialog).getByRole('button', { name: 'Discard chat' }));
     await waitFor(() => expect(inFolder('Work')).toEqual(['Unnamed chat']));
     expect(document.documentElement.hasAttribute('data-incognito')).toBe(false);
+  });
+
+  it('can also be started directly from the folder header + button, and shows an empty hint when empty', async () => {
+    seedFolders();
+    start();
+    expect(await screen.findByText('Empty — drop a chat or click +')).toBeTruthy();
+    await typist.click(screen.getByRole('button', { name: 'New chat in Work' }));
+    expect(inFolder('Work')).toEqual(['Unnamed chat']);
+  });
+
+  it('chat menu lets you move a chat into a folder and remove it back out via the Move to folder submenu', async () => {
+    seedFolders();
+    start({ chats: [chat('Loose chat', [userMsg('q'), bot('a')], { id: 'c1' })] });
+
+    await typist.click(await screen.findByRole('button', { name: 'Options for chat "Loose chat"' }));
+    await typist.click(within(await screen.findByRole('menu', { name: 'Options for chat "Loose chat"' })).getByRole('menuitem', { name: 'Move to folder' }));
+    await typist.click(within(await screen.findByRole('menu', { name: 'Move to folder' })).getByRole('menuitem', { name: 'Work' }));
+    await waitFor(() => expect(inFolder('Work')).toEqual(['Loose chat']));
+
+    await typist.click(await screen.findByRole('button', { name: 'Options for chat "Loose chat"' }));
+    await typist.click(within(await screen.findByRole('menu', { name: 'Options for chat "Loose chat"' })).getByRole('menuitem', { name: 'Move to folder' }));
+    await typist.click(within(await screen.findByRole('menu', { name: 'Move to folder' })).getByRole('menuitem', { name: 'Remove from folder' }));
+    await waitFor(() => expect(inFolder('Work')).toEqual([]));
+  });
+
+  it('groups unfiled chats by recency (Today, Yesterday, Previous 7 days, Older)', async () => {
+    const now = Date.now();
+    const day = 86_400_000;
+    start({
+      chats: [
+        chat('Fresh', [userMsg('q'), bot('a')], { id: 'c1', updatedAt: now }),
+        chat('From yesterday', [userMsg('q'), bot('a')], { id: 'c2', updatedAt: now - day }),
+        chat('Last week', [userMsg('q'), bot('a')], { id: 'c3', updatedAt: now - 3 * day }),
+        chat('Ancient', [userMsg('q'), bot('a')], { id: 'c4', updatedAt: now - 30 * day }),
+      ],
+    });
+    await screen.findByText('Fresh');
+    const labels = [...document.querySelectorAll('.sidebar-label')].map((el) => el.textContent);
+    expect(labels).toEqual(['Today', 'Yesterday', 'Previous 7 days', 'Older']);
   });
 });
 
@@ -893,6 +989,44 @@ describe('loading a model', () => {
     await waitFor(() => expect(lmstudio.swapModel).toHaveBeenCalled());
     expect(vi.mocked(lmstudio.swapModel).mock.calls[0][1].keepInMemory).toBe(true);
     expect(JSON.parse(localStorage.getItem('homegpt-settings')!).models.other.keepInMemory).toBe(true);
+  });
+
+  it('shows a context length slider and warns when LM Studio estimates it will not fit in memory', async () => {
+    vi.mocked(lmstudio.listChatModels).mockResolvedValueOnce([
+      { key: 'test-model', name: 'Test Model', sizeBytes: 4e9, maxContext: 131072 },
+    ]);
+    vi.mocked(lmstudio.estimateModelMemory).mockResolvedValue({
+      totalBytes: 20 * 1024 ** 3,
+      vramBytes: 18 * 1024 ** 3,
+      contextBytes: 12 * 1024 ** 3,
+      passesGuardrails: false,
+      confidence: 'high',
+    });
+    start();
+    await typist.click(button('Settings'));
+    const slider = (await screen.findByLabelText('Context length slider')) as HTMLInputElement;
+    fireEvent.change(slider, { target: { value: '1000' } });
+    expect((document.getElementById('context-length-input') as HTMLInputElement).value).toBe('131072');
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toMatch(/May not fit in memory/i);
+    vi.mocked(lmstudio.estimateModelMemory).mockResolvedValue(null);
+  });
+
+  it('shows the context length slider and memory warning when selecting a model to load', async () => {
+    vi.mocked(lmstudio.estimateModelMemory).mockResolvedValue({
+      totalBytes: 24 * 1024 ** 3,
+      vramBytes: 24 * 1024 ** 3,
+      contextBytes: 16 * 1024 ** 3,
+      passesGuardrails: false,
+      confidence: 'high',
+    });
+    await pick();
+    const slider = (await screen.findByLabelText('Context length slider')) as HTMLInputElement;
+    fireEvent.change(slider, { target: { value: '1000' } });
+    expect((document.getElementById('load-context-input') as HTMLInputElement).value).toBe('8192');
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toMatch(/May not fit in memory/i);
+    vi.mocked(lmstudio.estimateModelMemory).mockResolvedValue(null);
   });
 });
 

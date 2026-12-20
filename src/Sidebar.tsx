@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type PointerEvent } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type PointerEvent } from 'react';
 import type { Chat, Folder, SidebarSize } from './storage';
 import { downloadChatMarkdown } from './export';
 import { ChevronIcon, CloseIcon, DownloadIcon, EditIcon, FolderIcon, FolderPlusIcon, PlusIcon, SearchIcon, SlidersIcon, TrashIcon } from './icons';
@@ -7,6 +7,30 @@ import RowMenu, { type MenuItem } from './RowMenu';
 import ConfirmDialog from './ConfirmDialog';
 
 const WIDTHS: Record<SidebarSize, number> = { hidden: 0, medium: 240, large: 320 };
+const DAY_MS = 86_400_000;
+
+/** Group unfiled chats by recency (Today, Yesterday, Previous 7 days, Older), keeping each group's existing order. */
+function groupByDate(chats: Chat[], now = Date.now()): { label: string; chats: Chat[] }[] {
+  const startOfToday = new Date(now);
+  startOfToday.setHours(0, 0, 0, 0);
+  const today = startOfToday.getTime();
+  const yesterday = today - DAY_MS;
+  const week = today - 7 * DAY_MS;
+  const buckets: { label: string; chats: Chat[] }[] = [
+    { label: 'Today', chats: [] },
+    { label: 'Yesterday', chats: [] },
+    { label: 'Previous 7 days', chats: [] },
+    { label: 'Older', chats: [] },
+  ];
+  for (const chat of chats) {
+    const t = chat.updatedAt;
+    if (t >= today) buckets[0].chats.push(chat);
+    else if (t >= yesterday) buckets[1].chats.push(chat);
+    else if (t >= week) buckets[2].chats.push(chat);
+    else buckets[3].chats.push(chat);
+  }
+  return buckets.filter((b) => b.chats.length > 0);
+}
 
 /** Which of the three sizes a dragged width is closest to. */
 function snap(width: number): SidebarSize {
@@ -99,18 +123,23 @@ export default function Sidebar(props: Props) {
 
   const folderIds = new Set(folders.map((f) => f.id));
   const unfiled = chats.filter((c) => !c.folderId || !folderIds.has(c.folderId));
+  const dateGroups = groupByDate(unfiled);
 
   function chatRow(chat: Chat) {
+    const currentFolderId = chat.folderId && folderIds.has(chat.folderId) ? chat.folderId : null;
     return (
       <ChatRow
         key={chat.id}
         chat={chat}
+        folders={folders}
+        currentFolderId={currentFolderId}
         active={chat.id === activeId}
         locked={locked}
         writing={chat.id === props.writingId}
         dragged={chat.id === draggedChat}
         onOpen={() => props.onOpen(chat.id)}
         onRename={(title) => props.onRename(chat.id, title)}
+        onMove={(folderId) => props.onMoveChat(chat.id, folderId)}
         onDelete={() => props.onDelete(chat.id)}
         onDragStart={() => setDraggedChat(chat.id)}
         onDragEnd={() => {
@@ -131,16 +160,17 @@ export default function Sidebar(props: Props) {
       >
         <div className="sidebar-inner">
           <div className="sidebar-top">
-            <button className="new-chat" onClick={props.onNew} disabled={locked} title="New chat (Alt+N)">
-              <PlusIcon /> New chat
+            <button className="new-chat" onClick={props.onNew} disabled={locked} title="New chat">
+              <PlusIcon />
+              <span>New chat</span>
             </button>
             <button
               className="new-folder"
-              aria-label="New folder"
               title="New folder"
               onClick={() => setNewFolderId(props.onNewFolder())}
             >
               <FolderPlusIcon />
+              <span>New folder</span>
             </button>
           </div>
 
@@ -159,7 +189,7 @@ export default function Sidebar(props: Props) {
               }}
               placeholder="Search chats"
               aria-label="Search chats"
-              title="Search chats (Ctrl+K)"
+              title="Search chats"
             />
             {query && (
               <button className="search-clear" aria-label="Clear search" title="Clear search" onClick={() => setQuery('')}>
@@ -178,33 +208,53 @@ export default function Sidebar(props: Props) {
               onOpen={(id) => props.onOpen(id, query)}
             />
           ) : (
-          <ul
-            className={`chat-list${locked ? ' locked' : ''}${dropOver === 'root' ? ' drop-over' : ''}`}
-            {...dropTarget(null)}
-          >
-            {folders.map((folder) => (
-              <li key={folder.id} className={`folder${dropOver === folder.id ? ' drop-over' : ''}`} {...dropTarget(folder.id)}>
-                <FolderHeader
-                  folder={folder}
-                  startRenaming={folder.id === newFolderId}
-                  onToggle={() => props.onToggleFolder(folder.id)}
-                  onRename={(name) => props.onRenameFolder(folder.id, name)}
-                  onDelete={() => props.onDeleteFolder(folder.id)}
-                  onNewChat={() => props.onNewChatInFolder(folder.id)}
-                  newChatDisabled={locked}
-                />
-                {!folder.collapsed && (
-                  <ul className="folder-chats">{chats.filter((c) => c.folderId === folder.id).map(chatRow)}</ul>
-                )}
-              </li>
-            ))}
-            {unfiled.map(chatRow)}
-          </ul>
+            <ul
+              className={`chat-list${locked ? ' locked' : ''}${dropOver === 'root' ? ' drop-over' : ''}`}
+              {...dropTarget(null)}
+            >
+              {folders.length > 0 && <li className="sidebar-label" aria-hidden="true">Folders</li>}
+              {folders.map((folder) => {
+                const folderChats = chats.filter((c) => c.folderId === folder.id);
+                return (
+                  <li key={folder.id} className={`folder${dropOver === folder.id ? ' drop-over' : ''}`} {...dropTarget(folder.id)}>
+                    <FolderHeader
+                      folder={folder}
+                      count={folderChats.length}
+                      startRenaming={folder.id === newFolderId}
+                      onToggle={() => props.onToggleFolder(folder.id)}
+                      onRename={(name) => props.onRenameFolder(folder.id, name)}
+                      onDelete={() => props.onDeleteFolder(folder.id)}
+                      onNewChat={() => props.onNewChatInFolder(folder.id)}
+                      newChatDisabled={locked}
+                    />
+                    {!folder.collapsed && (
+                      <ul className="folder-chats">
+                        {folderChats.length > 0 ? (
+                          folderChats.map(chatRow)
+                        ) : (
+                          <li className="folder-empty">Empty — drop a chat or click +</li>
+                        )}
+                      </ul>
+                    )}
+                  </li>
+                );
+              })}
+              {dateGroups.map((group) => (
+                <Fragment key={group.label}>
+                  <li className="sidebar-label" aria-hidden="true">{group.label}</li>
+                  {group.chats.map(chatRow)}
+                </Fragment>
+              ))}
+              {folders.length === 0 && unfiled.length === 0 && (
+                <li className="sidebar-empty">No saved chats yet</li>
+              )}
+            </ul>
           )}
 
           <div className="sidebar-footer">
-            <button className="topbar-button" aria-label="Preferences" title="Preferences" onClick={props.onOpenPreferences}>
+            <button className="sidebar-prefs" onClick={props.onOpenPreferences} title="Preferences">
               <SlidersIcon />
+              <span>Preferences</span>
             </button>
           </div>
         </div>
@@ -273,6 +323,7 @@ function RowActions(props: {
   onExport?: () => void;
   onNewChat?: () => void; // folders: start a new chat inside it
   newChatDisabled?: boolean; // while an incognito chat is being written, as the New chat button is
+  moveItems?: MenuItem[]; // chats: move into/out of folders
   onDelete: () => void;
   deleteDisabled?: boolean;
 }) {
@@ -282,6 +333,7 @@ function RowActions(props: {
     ...(props.onNewChat ? [{ label: 'New chat in folder', icon: <PlusIcon />, onSelect: props.onNewChat, disabled: props.newChatDisabled }] : []),
     { label: 'Rename', icon: <EditIcon />, onSelect: props.onRename },
     ...(props.onExport ? [{ label: 'Export as Markdown', icon: <DownloadIcon />, onSelect: props.onExport }] : []),
+    ...(props.moveItems ?? []),
     // returnFocus: back to ⋯, so that's where the focus goes again if the panel is cancelled
     { label: 'Delete', icon: <TrashIcon />, onSelect: () => setConfirming(true), disabled: props.deleteDisabled, danger: true, returnFocus: true },
   ];
@@ -318,19 +370,58 @@ function RowActions(props: {
 
 type RowProps = {
   chat: Chat;
+  folders: Folder[];
+  currentFolderId: string | null;
   active: boolean;
   locked: boolean;
   writing: boolean; // a reply is being written in this chat
   dragged: boolean;
   onOpen: () => void;
   onRename: (title: string) => void;
+  onMove: (folderId: string | null) => void;
   onDelete: () => void;
   onDragStart: () => void;
   onDragEnd: () => void;
 };
 
-function ChatRow({ chat, active, locked, writing, dragged, onOpen, onRename, onDelete, onDragStart, onDragEnd }: RowProps) {
+function ChatRow({ chat, folders, currentFolderId, active, locked, writing, dragged, onOpen, onRename, onMove, onDelete, onDragStart, onDragEnd }: RowProps) {
   const rename = useRename(chat.title, onRename, 'Chat name');
+
+  const otherFolders = folders.filter((f) => f.id !== currentFolderId);
+  const subItems: MenuItem[] = [];
+  if (currentFolderId) {
+    subItems.push({
+      id: 'move-root',
+      label: 'Remove from folder',
+      icon: <CloseIcon />,
+      onSelect: () => onMove(null),
+      returnFocus: true,
+    });
+  }
+  otherFolders.forEach((folder, i) => {
+    subItems.push({
+      id: `move-${folder.id}`,
+      label: folder.name,
+      icon: <FolderIcon />,
+      dividerBefore: currentFolderId !== null && i === 0,
+      onSelect: () => onMove(folder.id),
+      returnFocus: true,
+    });
+  });
+
+  const moveItems: MenuItem[] =
+    subItems.length > 0
+      ? [
+          {
+            id: 'move-to-folder',
+            label: 'Move to folder',
+            icon: <FolderIcon />,
+            dividerBefore: true,
+            disabled: locked,
+            children: subItems,
+          },
+        ]
+      : [];
 
   return (
     <li
@@ -352,7 +443,15 @@ function ChatRow({ chat, active, locked, writing, dragged, onOpen, onRename, onD
         </button>
       )}
       {!rename.renaming && (
-        <RowActions name={chat.title} kind="chat" onRename={rename.start} onExport={() => downloadChatMarkdown(chat)} onDelete={onDelete} deleteDisabled={locked || writing} />
+        <RowActions
+          name={chat.title}
+          kind="chat"
+          onRename={rename.start}
+          onExport={() => downloadChatMarkdown(chat)}
+          moveItems={moveItems}
+          onDelete={onDelete}
+          deleteDisabled={locked || writing}
+        />
       )}
     </li>
   );
@@ -360,6 +459,7 @@ function ChatRow({ chat, active, locked, writing, dragged, onOpen, onRename, onD
 
 type FolderHeaderProps = {
   folder: Folder;
+  count: number;
   startRenaming: boolean;
   onToggle: () => void;
   onRename: (name: string) => void;
@@ -368,7 +468,7 @@ type FolderHeaderProps = {
   newChatDisabled: boolean;
 };
 
-function FolderHeader({ folder, startRenaming, onToggle, onRename, onDelete, onNewChat, newChatDisabled }: FolderHeaderProps) {
+function FolderHeader({ folder, count, startRenaming, onToggle, onRename, onDelete, onNewChat, newChatDisabled }: FolderHeaderProps) {
   const rename = useRename(folder.name, onRename, 'Folder name', startRenaming);
 
   return (
@@ -382,10 +482,22 @@ function FolderHeader({ folder, startRenaming, onToggle, onRename, onDelete, onN
           </span>
           <FolderIcon />
           <span className="folder-name">{folder.name}</span>
+          <span className="folder-count" aria-hidden="true">{count}</span>
         </button>
       )}
       {!rename.renaming && (
-        <RowActions name={folder.name} kind="folder" onRename={rename.start} onDelete={onDelete} onNewChat={onNewChat} newChatDisabled={newChatDisabled} />
+        <>
+          <button
+            className="row-action"
+            aria-label={`New chat in ${folder.name}`}
+            title="New chat in folder"
+            onClick={onNewChat}
+            disabled={newChatDisabled}
+          >
+            <PlusIcon />
+          </button>
+          <RowActions name={folder.name} kind="folder" onRename={rename.start} onDelete={onDelete} onNewChat={onNewChat} newChatDisabled={newChatDisabled} />
+        </>
       )}
     </div>
   );

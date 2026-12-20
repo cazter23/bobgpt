@@ -388,7 +388,7 @@ body {
 /* The menu it opens (drawn in <body> by RowMenu.tsx, next to the button) */
 .row-menu {
   position: fixed; z-index: 40;
-  min-width: 190px; padding: 4px;
+  min-width: 190px; max-height: min(360px, 70vh); overflow-y: auto; padding: 4px;
   background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
   animation: rise 0.12s ease-out;
@@ -401,7 +401,10 @@ body {
   font: inherit; font-size: 14px; text-align: left; cursor: pointer;
 }
 .row-menu-item svg { flex: none; color: var(--muted); }
-.row-menu-item:hover:not(:disabled), .row-menu-item:focus-visible { background: var(--subtle); outline: none; }
+.row-menu-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row-menu-chevron { display: flex; flex: none; margin-left: auto; color: var(--muted); }
+.row-menu-item:hover:not(:disabled), .row-menu-item:focus-visible, .row-menu-item.sub-open { background: var(--subtle); outline: none; }
+.row-submenu { max-width: 240px; }
 .row-menu-item:disabled { opacity: 0.45; cursor: default; }
 .row-menu-item.danger, .row-menu-item.danger svg { color: var(--danger); }
 .row-menu-sep { height: 1px; margin: 4px 6px; background: var(--border); }
@@ -558,6 +561,15 @@ legend.field-label { display: block; margin-bottom: 6px; }
   font: inherit; font-size: 14px; cursor: pointer;
 }
 .reload-button:hover:not(:disabled) { filter: brightness(1.12); }
+.memory-warn {
+  display: flex; align-items: flex-start; gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--warn) 50%, transparent);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--warn) 12%, transparent);
+  color: var(--text); font-size: 13px; line-height: 1.45;
+}
+.memory-warn svg { flex: none; margin-top: 2px; color: var(--warn); }
 .reload-button:disabled { opacity: 0.5; cursor: default; }
 
 .trim-note { margin: 0 0 6px; color: var(--muted); font-size: 12px; font-style: italic; }
@@ -565,7 +577,7 @@ legend.field-label { display: block; margin-bottom: 6px; }
 .model-heading + .hint { margin-top: -12px; }
 
 /* Loading a model: progress bar along the top edge, and a trash button beside the name to stop it */
-.topbar { position: relative; }
+.topbar { position: relative; z-index: 20; }
 .load-bar {
   position: absolute; left: 0; top: 0; height: 3px; z-index: 5;
   background: linear-gradient(90deg, var(--accent-1), var(--accent-2));
@@ -615,7 +627,8 @@ legend.field-label { display: block; margin-bottom: 6px; }
 .confirm-card .load-actions { display: flex; justify-content: flex-end; align-items: center; gap: 16px; }
 
 
-/* Smooth switch: colours fade (registered so the browser can animate them), and the darker backdrop fades in over the normal one. */
+/* Smooth switch: colours fade (registered so the browser can animate them), and the darker backdrop fades in over the normal one.
+   Gated on [data-ready] (set after first paint in main.tsx) so loading a non-default colour never fades from Twilight on startup. */
 @property --text { syntax: "<color>"; inherits: true; initial-value: transparent; }
 @property --muted { syntax: "<color>"; inherits: true; initial-value: transparent; }
 @property --border { syntax: "<color>"; inherits: true; initial-value: transparent; }
@@ -627,7 +640,7 @@ legend.field-label { display: block; margin-bottom: 6px; }
 @property --accent-2 { syntax: "<color>"; inherits: true; initial-value: transparent; }
 @property --active-bg { syntax: "<color>"; inherits: true; initial-value: transparent; }
 @property --panel { syntax: "<color>"; inherits: true; initial-value: transparent; }
-:root { transition: --text 0.5s ease, --muted 0.5s ease, --border 0.5s ease, --subtle 0.5s ease, --code-bg 0.5s ease, --bg 0.5s ease, --glass 0.5s ease, --accent-1 0.5s ease, --accent-2 0.5s ease, --active-bg 0.5s ease, --panel 0.5s ease; }
+:root[data-ready] { transition: --text 0.5s ease, --muted 0.5s ease, --border 0.5s ease, --subtle 0.5s ease, --code-bg 0.5s ease, --bg 0.5s ease, --glass 0.5s ease, --accent-1 0.5s ease, --accent-2 0.5s ease, --active-bg 0.5s ease, --panel 0.5s ease; }
 body::before {
   content: ''; position: fixed; inset: 0; z-index: -1; pointer-events: none;
   background: var(--blobs-incognito), var(--page-incognito);
@@ -640,7 +653,7 @@ body::before {
     radial-gradient(60% 50% at 8% 10%, rgba(124, 77, 255, 0.14), transparent 70%),
     radial-gradient(55% 50% at 92% 88%, rgba(41, 121, 255, 0.11), transparent 70%);
 }
-@media (prefers-reduced-motion: reduce) { :root, body::before { transition: none; } }
+@media (prefers-reduced-motion: reduce) { :root, body::before { transition: none !important; } }
 
 /* Incognito theme in dark mode: the same look, just darker. (Light mode incognito is made in theme.ts.) App.tsx sets data-incognito on <html>. */
 :root[data-incognito][data-theme="dark"] {
@@ -814,7 +827,7 @@ body::before {
 
 /* The incognito fade also covers the solid surfaces */
 @property --surface { syntax: "<color>"; inherits: true; initial-value: transparent; }
-:root { transition: --text 0.5s ease, --muted 0.5s ease, --border 0.5s ease, --subtle 0.5s ease, --code-bg 0.5s ease, --bg 0.5s ease, --glass 0.5s ease, --accent-1 0.5s ease, --accent-2 0.5s ease, --active-bg 0.5s ease, --panel 0.5s ease, --surface 0.5s ease; }
+:root[data-ready] { transition: --text 0.5s ease, --muted 0.5s ease, --border 0.5s ease, --subtle 0.5s ease, --code-bg 0.5s ease, --bg 0.5s ease, --glass 0.5s ease, --accent-1 0.5s ease, --accent-2 0.5s ease, --active-bg 0.5s ease, --panel 0.5s ease, --surface 0.5s ease; }
 
 /* Confirmation panel in the middle of the window (ConfirmDialog.tsx): deleting a chat or folder, leaving incognito */
 .confirm-backdrop { animation: fade 0.15s ease-out; }
@@ -981,3 +994,931 @@ body::before {
 
 /* Settings and Preferences take focus when they open (useDialogFocus.ts); the panel itself needs no ring. */
 .settings-panel:focus { outline: none; }
+
+/* Preferences tabs (Look / Text / General) and live typography preview */
+.prefs-tabs {
+  display: flex; gap: 4px; padding: 0 16px 12px;
+  border-bottom: 1px solid var(--border);
+}
+.prefs-tabs button {
+  flex: 1; padding: 7px 10px;
+  border: 1px solid transparent; border-radius: 8px;
+  background: transparent; color: var(--muted);
+  font: inherit; font-size: 13px; font-weight: 500; cursor: pointer;
+}
+.prefs-tabs button:hover { background: var(--subtle); color: var(--text); }
+.prefs-tabs button[aria-selected="true"] {
+  background: var(--active-bg); color: var(--text);
+  border-color: var(--accent-1); font-weight: 600;
+}
+.prefs-tabs button:focus-visible { outline: 2px solid var(--accent-1); outline-offset: -2px; }
+.prefs-tabs + .settings-body { padding-top: 16px; }
+
+.text-preview {
+  display: flex; flex-direction: column;
+  height: 176px; flex: none; overflow: hidden;
+  padding: 12px 14px;
+  border: 1px solid var(--border); border-radius: 10px;
+  background: var(--subtle);
+}
+.text-preview-label {
+  display: block; margin-bottom: 6px; flex: none;
+  font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted);
+}
+.text-preview p {
+  margin: 0;
+  font-family: var(--font-ui); font-size: var(--chat-size, 15px); line-height: var(--chat-leading, 1.6);
+  color: var(--text);
+}
+.text-preview code {
+  font-family: var(--font-mono); font-size: 0.88em;
+  padding: 1px 5px; border-radius: 4px; background: var(--code-bg);
+}
+
+/* Sidebar polish: stacked New chat + New folder, folder counts/+ button, date/section labels, labeled Preferences footer */
+.sidebar-top { flex-direction: column; gap: 6px; }
+.sidebar-top .new-chat { width: 100%; }
+.new-chat {
+  background: var(--active-bg);
+  border-color: color-mix(in srgb, var(--accent-1) 38%, var(--border));
+  font-weight: 500;
+}
+.new-chat svg { color: var(--accent-1); flex: none; }
+.new-chat:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent-1) 18%, transparent);
+  border-color: var(--accent-1);
+}
+.new-folder {
+  width: 100%; justify-content: flex-start; gap: 8px;
+  padding: 7px 12px;
+  font: inherit; font-size: 13px; color: var(--muted);
+}
+.new-folder svg { width: 16px; height: 16px; flex: none; }
+.new-folder:hover { color: var(--text); }
+
+.sidebar-label {
+  padding: 12px 10px 4px;
+  font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase;
+  color: var(--muted); user-select: none;
+}
+.sidebar-label:first-child { padding-top: 4px; }
+.sidebar-empty {
+  padding: 24px 10px;
+  font-size: 13px; color: var(--muted); text-align: center; user-select: none;
+}
+.folder-empty {
+  padding: 6px 10px 8px;
+  font-size: 12px; color: var(--muted); opacity: 0.85; user-select: none;
+}
+
+.folder-count {
+  margin-left: auto; flex: none;
+  font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums;
+}
+.folder-header:hover .folder-count,
+.folder-header:focus-within .folder-count,
+.folder-header:has(> .row-more[aria-expanded="true"]) .folder-count { display: none; }
+
+.row-action {
+  display: none; flex: none; align-items: center; justify-content: center;
+  width: 30px; height: 30px; padding: 0;
+  border: none; border-radius: 6px;
+  background: transparent; color: var(--muted); cursor: pointer;
+}
+.row-action svg { width: 16px; height: 16px; }
+.folder-header:hover .row-action,
+.folder-header:focus-within .row-action,
+.folder-header:has(> .row-more[aria-expanded="true"]) .row-action { display: flex; }
+@media (hover: none) { .row-action { display: flex; } }
+.row-action:hover:not(:disabled) { background: var(--border); color: var(--text); }
+.row-action:disabled { opacity: 0.4; cursor: default; }
+
+.sidebar-footer { padding-top: 8px; border-top: 1px solid var(--border); }
+.sidebar-prefs {
+  display: flex; align-items: center; gap: 10px;
+  width: 100%; padding: 8px 10px;
+  border: none; border-radius: 8px;
+  background: transparent; color: var(--muted);
+  font: inherit; font-size: 14px; font-weight: 500; text-align: left; cursor: pointer;
+}
+.sidebar-prefs svg { width: 18px; height: 18px; flex: none; }
+.sidebar-prefs:hover { background: var(--subtle); color: var(--text); }
+
+/* Style picker in Preferences: mini previews that reflect the chosen colour and theme. */
+.style-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.style-card {
+  display: flex; flex-direction: column; align-items: stretch; gap: 6px;
+  padding: 6px;
+  border: 1px solid var(--border); border-radius: 10px;
+  background: var(--subtle); color: var(--muted);
+  font: inherit; font-size: 12px; font-weight: 500; text-align: center; cursor: pointer;
+}
+.style-card:hover { color: var(--text); border-color: var(--muted); }
+.style-card[aria-pressed="true"] {
+  color: var(--text); border-color: var(--accent-1);
+  background: var(--active-bg); box-shadow: inset 0 0 0 1px var(--accent-1);
+}
+.style-preview {
+  position: relative; display: block; height: 38px; border-radius: 6px; overflow: hidden;
+  border: 1px solid var(--border); background: var(--blobs), var(--page);
+}
+.style-preview::before,
+.style-preview::after { content: ''; position: absolute; }
+.style-preview::after {
+  left: 8px; right: 8px; bottom: 7px; height: 10px;
+  border-radius: 4px; background: var(--surface); border: 1px solid var(--border);
+}
+/* Dot Grid preview: flat matte drafting board with sharp left-accented spec block */
+.style-preview-grid {
+  border-radius: 2px;
+  background:
+    radial-gradient(circle, color-mix(in srgb, var(--text) 32%, transparent) 1px, transparent 1px) 0 0 / 7px 7px,
+    color-mix(in srgb, var(--surface) 88%, var(--text) 4%);
+}
+:root[data-theme="dark"] .style-preview-grid {
+  background:
+    radial-gradient(circle, color-mix(in srgb, var(--text) 32%, transparent) 1px, transparent 1px) 0 0 / 7px 7px,
+    #14151a;
+}
+.style-preview-grid::after {
+  left: 6px; right: 10px; bottom: 8px; height: 12px; border-radius: 1px;
+  background: var(--surface); border: 1px solid var(--border); border-left: 3px solid var(--accent-1);
+}
+/* Brutalist preview: flat pop-art canvas, thick ink border & bold filled card with hard shadow */
+.style-preview-brutalist {
+  border-radius: 2px; border: 2px solid var(--text);
+  background: color-mix(in srgb, var(--accent-1) 20%, #fffdf7);
+}
+:root[data-theme="dark"] .style-preview-brutalist {
+  background: color-mix(in srgb, var(--accent-1) 12%, #111115);
+}
+.style-preview-brutalist::before {
+  left: 6px; right: 16px; top: 6px; height: 9px;
+  background: var(--button); border: 2px solid var(--text); box-shadow: 2px 2px 0 var(--text);
+}
+.style-preview-brutalist::after {
+  left: 12px; right: 6px; bottom: 6px; height: 10px; border-radius: 0;
+  background: #fffdf7; border: 2px solid var(--text); box-shadow: 2px 2px 0 var(--text);
+}
+:root[data-theme="dark"] .style-preview-brutalist::before { box-shadow: 2px 2px 0 var(--accent-1); }
+:root[data-theme="dark"] .style-preview-brutalist::after { background: #191920; box-shadow: 2px 2px 0 var(--accent-1); }
+/* Frosted preview: vivid multi-orb mesh with floating translucent glass island */
+.style-preview-frosted {
+  border-radius: 9px;
+  background:
+    radial-gradient(circle at 18% 22%, color-mix(in srgb, var(--accent-1) 85%, transparent), transparent 60%),
+    radial-gradient(circle at 82% 78%, color-mix(in srgb, var(--accent-2) 85%, transparent), transparent 60%),
+    var(--surface);
+}
+.style-preview-frosted::before {
+  left: 6px; right: 6px; top: 5px; height: 7px; border-radius: 999px;
+  background: rgba(255, 255, 255, 0.55); border: 1px solid rgba(255, 255, 255, 0.75);
+}
+.style-preview-frosted::after {
+  left: 8px; right: 8px; bottom: 6px; height: 12px; border-radius: 999px;
+  background: rgba(255, 255, 255, 0.45); border: 1px solid rgba(255, 255, 255, 0.8);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.16);
+}
+:root[data-theme="dark"] .style-preview-frosted::before,
+:root[data-theme="dark"] .style-preview-frosted::after {
+  background: rgba(20, 20, 36, 0.55); border-color: rgba(255, 255, 255, 0.24);
+}
+/* Neon preview: stark cyber void/lab canvas with grid and glowing HUD wireframe */
+.style-preview-neon {
+  border-radius: 0; border-color: var(--accent-1);
+  background:
+    linear-gradient(to right, color-mix(in srgb, var(--accent-1) 18%, transparent) 1px, transparent 1px) 0 0 / 9px 9px,
+    linear-gradient(to bottom, color-mix(in srgb, var(--accent-1) 18%, transparent) 1px, transparent 1px) 0 0 / 9px 9px,
+    #f6f8fc;
+}
+:root[data-theme="dark"] .style-preview-neon {
+  background:
+    linear-gradient(to right, color-mix(in srgb, var(--accent-1) 20%, transparent) 1px, transparent 1px) 0 0 / 9px 9px,
+    linear-gradient(to bottom, color-mix(in srgb, var(--accent-1) 20%, transparent) 1px, transparent 1px) 0 0 / 9px 9px,
+    #04040a;
+}
+.style-preview-neon::after {
+  left: 6px; right: 6px; bottom: 7px; height: 12px; border-radius: 0;
+  border: 1px solid var(--accent-1); border-right: 3px solid var(--accent-1);
+  background: color-mix(in srgb, var(--accent-1) 18%, transparent);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--accent-1) 75%, transparent);
+}
+
+/* ==========================================================================
+   Styles (data-style on <html>). Orthogonal to Colour, Light/Dark & Incognito.
+   Each style defines its own backdrop, geometry, surface texture & message feel.
+   ========================================================================== */
+
+/* --------------------------------------------------------------------------
+   1. DOT GRID — Flat architectural drafting board & engineering spec sheet.
+      Zero gradient: matte canvas + two-tier dot/major grid, sharp 2px geometry,
+      monospace technical labels, and full-width left-docked user callouts.
+   -------------------------------------------------------------------------- */
+:root[data-style="grid"] {
+  --grid-canvas: color-mix(in srgb, var(--surface) 94%, #e8e6df);
+  --grid-canvas-incog: color-mix(in srgb, var(--surface) 82%, #d5d2c9);
+  --grid-dot: color-mix(in srgb, var(--text) 20%, transparent);
+  --grid-major: color-mix(in srgb, var(--text) 6%, transparent);
+  --grid-card: #ffffff;
+}
+:root[data-style="grid"][data-theme="dark"] {
+  --grid-canvas: color-mix(in srgb, var(--surface) 35%, #121318);
+  --grid-canvas-incog: color-mix(in srgb, var(--surface) 25%, #090a0e);
+  --grid-dot: color-mix(in srgb, var(--text) 18%, transparent);
+  --grid-major: color-mix(in srgb, var(--text) 5%, transparent);
+  --grid-card: color-mix(in srgb, var(--surface) 45%, #181a21);
+}
+:root[data-style="grid"] body {
+  background:
+    radial-gradient(circle, var(--grid-dot) 1.15px, transparent 1.15px) 0 0 / 24px 24px,
+    linear-gradient(to right, var(--grid-major) 1px, transparent 1px) 0 0 / 120px 120px,
+    linear-gradient(to bottom, var(--grid-major) 1px, transparent 1px) 0 0 / 120px 120px,
+    var(--grid-canvas);
+  background-attachment: fixed;
+}
+:root[data-style="grid"] body::before {
+  background:
+    radial-gradient(circle, var(--grid-dot) 1.15px, transparent 1.15px) 0 0 / 24px 24px,
+    linear-gradient(to right, var(--grid-major) 1px, transparent 1px) 0 0 / 120px 120px,
+    linear-gradient(to bottom, var(--grid-major) 1px, transparent 1px) 0 0 / 120px 120px,
+    var(--grid-canvas-incog);
+}
+:root[data-style="grid"] .topbar {
+  background: var(--grid-card);
+  border-bottom: 1px solid var(--border);
+}
+:root[data-style="grid"] .sidebar { background: var(--grid-card); }
+:root[data-style="grid"] .resizer::after { background: var(--border); }
+/* Full-width architectural spec-sheet turns instead of floating pills */
+:root[data-style="grid"] .msg { margin-bottom: 18px; }
+:root[data-style="grid"] .msg.user { align-items: stretch; }
+:root[data-style="grid"] .msg.user .bubble {
+  max-width: 100%;
+  background: var(--grid-card);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent-1);
+  border-radius: 2px;
+  padding: 10px 16px 12px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+}
+:root[data-style="grid"] .msg.user .bubble::before {
+  content: 'YOU';
+  display: block; margin-bottom: 4px;
+  font-size: 10px; font-weight: 600; line-height: 1; letter-spacing: 0.12em; color: var(--accent-1);
+}
+:root[data-style="grid"] .msg-images { justify-content: flex-start; }
+:root[data-style="grid"] .msg.assistant {
+  padding-left: 16px;
+  border-left: 1px dashed var(--border);
+}
+:root[data-style="grid"] .msg.assistant::before {
+  content: 'OUTPUT';
+  display: block; margin-bottom: 6px;
+  font-size: 10px; font-weight: 600; line-height: 1; letter-spacing: 0.12em; color: var(--muted);
+}
+:root[data-style="grid"] .msg pre {
+  background: var(--grid-card);
+  border: 1px solid var(--border);
+  border-top: 2px solid var(--accent-1);
+  border-radius: 2px;
+}
+:root[data-style="grid"] .inputbox {
+  background: var(--grid-card);
+  border: 1px solid color-mix(in srgb, var(--text) 22%, var(--border));
+  border-top: 2px solid var(--accent-1);
+  border-radius: 2px;
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.06);
+}
+:root[data-style="grid"][data-theme="dark"] .inputbox { box-shadow: 0 4px 16px rgba(0, 0, 0, 0.32); }
+:root[data-style="grid"] .inputbox:focus-within {
+  border-color: var(--accent-1);
+  box-shadow: 0 0 0 1px var(--accent-1);
+}
+:root[data-style="grid"] .queue {
+  background: var(--grid-card);
+  border: 1px solid color-mix(in srgb, var(--text) 22%, var(--border));
+  border-bottom: none; border-radius: 2px 2px 0 0;
+}
+:root[data-style="grid"] .inputbox.has-queue { border-top: 1px dashed var(--border); border-radius: 0 0 2px 2px; }
+:root[data-style="grid"] .app.incognito .inputbox { border-style: dashed; border-top-style: solid; }
+:root[data-style="grid"] .new-chat,
+:root[data-style="grid"] .new-folder,
+:root[data-style="grid"] .search,
+:root[data-style="grid"] .chat-row,
+:root[data-style="grid"] .folder,
+:root[data-style="grid"] .folder-header,
+:root[data-style="grid"] .search-result,
+:root[data-style="grid"] .popover,
+:root[data-style="grid"] .popover-item,
+:root[data-style="grid"] .popover-row,
+:root[data-style="grid"] .confirm-card,
+:root[data-style="grid"] .row-menu,
+:root[data-style="grid"] .row-menu-item,
+:root[data-style="grid"] .ctx-pop,
+:root[data-style="grid"] .error-card,
+:root[data-style="grid"] .field textarea,
+:root[data-style="grid"] .field input[type='number'],
+:root[data-style="grid"] .reload-button,
+:root[data-style="grid"] .primary-button,
+:root[data-style="grid"] .danger-button,
+:root[data-style="grid"] .font-select,
+:root[data-style="grid"] .segmented,
+:root[data-style="grid"] .segmented button,
+:root[data-style="grid"] .secondary-button,
+:root[data-style="grid"] .small-button,
+:root[data-style="grid"] .inputbox .icon-button,
+:root[data-style="grid"] .edit-buttons .icon-button,
+:root[data-style="grid"] .topbar-button,
+:root[data-style="grid"] .actions button,
+:root[data-style="grid"] .style-card,
+:root[data-style="grid"] .incognito-tag,
+:root[data-style="grid"] .to-bottom { border-radius: 2px; }
+:root[data-style="grid"] .chat-row.active::before { width: 3px; border-radius: 0; top: 0; bottom: 0; }
+:root[data-style="grid"] .folder-chats { border-left-style: dashed; }
+:root[data-style="grid"] .settings-panel,
+:root[data-style="grid"] .popover,
+:root[data-style="grid"] .confirm-card,
+:root[data-style="grid"] .row-menu,
+:root[data-style="grid"] .ctx-pop { background: var(--grid-card); }
+
+/* --------------------------------------------------------------------------
+   2. BRUTALIST — Bold pop-art / print zine.
+      Zero gradient: flat solid tinted paper, thick 2.5px ink borders, chunky
+      hard offset shadows, vibrant filled user cards + ink-boxed assistant cards,
+      and physical press-down buttons.
+   -------------------------------------------------------------------------- */
+:root[data-style="brutalist"] {
+  --brutal-canvas: color-mix(in srgb, var(--accent-1) 14%, #fffdf7);
+  --brutal-canvas-incog: color-mix(in srgb, var(--accent-1) 8%, #e4e1d8);
+  --brutal-card: #fffdf7;
+  --brutal-chrome: color-mix(in srgb, var(--accent-1) 24%, #fffdf7);
+  --brutal-border: #141418;
+  --brutal-shadow: #141418;
+}
+:root[data-style="brutalist"][data-theme="dark"] {
+  --brutal-canvas: color-mix(in srgb, var(--accent-1) 8%, #101014);
+  --brutal-canvas-incog: #08080b;
+  --brutal-card: #191920;
+  --brutal-chrome: color-mix(in srgb, var(--accent-1) 18%, #17171f);
+  --brutal-border: #f2f0ea;
+  --brutal-shadow: var(--accent-1);
+}
+:root[data-style="brutalist"] body {
+  background: var(--brutal-canvas);
+  background-attachment: fixed;
+}
+:root[data-style="brutalist"] body::before { background: var(--brutal-canvas-incog); }
+:root[data-style="brutalist"] .topbar {
+  background: var(--brutal-chrome);
+  border-bottom: 2.5px solid var(--brutal-border);
+}
+:root[data-style="brutalist"] .topbar-title { border-left: 2.5px solid var(--brutal-border); color: var(--text); }
+:root[data-style="brutalist"] .sidebar { background: var(--brutal-card); }
+:root[data-style="brutalist"] .resizer::after { width: 2.5px; left: 3px; background: var(--brutal-border); }
+:root[data-style="brutalist"] .resizer:hover::after,
+:root[data-style="brutalist"] .resizer.dragging::after { width: 3.5px; left: 2px; background: var(--accent-1); }
+
+/* Bold filled user bubble + crisp ink-boxed assistant card */
+:root[data-style="brutalist"] .msg { margin-bottom: 18px; }
+:root[data-style="brutalist"] .msg.user .bubble {
+  background: var(--button);
+  color: #fff;
+  font-weight: 500;
+  border: 2.5px solid var(--brutal-border);
+  border-radius: 3px;
+  padding: 10px 16px;
+  box-shadow: 4px 4px 0 var(--brutal-shadow);
+}
+:root[data-style="brutalist"] .msg.assistant {
+  background: var(--brutal-card);
+  border: 2.5px solid var(--brutal-border);
+  border-radius: 3px;
+  padding: 14px 18px 10px;
+  box-shadow: 5px 5px 0 var(--brutal-shadow);
+}
+:root[data-style="brutalist"] .msg pre {
+  background: var(--brutal-canvas);
+  border: 2px solid var(--brutal-border);
+  border-radius: 2px;
+  box-shadow: 3px 3px 0 var(--brutal-shadow);
+}
+:root[data-style="brutalist"] .msg code { border: 1.5px solid var(--brutal-border); border-radius: 2px; }
+:root[data-style="brutalist"] .msg pre code { border: none; }
+:root[data-style="brutalist"] .msg blockquote {
+  border-left: 4px solid var(--brutal-border);
+  background: var(--brutal-canvas);
+  padding: 6px 12px;
+}
+
+:root[data-style="brutalist"] .inputbox {
+  background: var(--brutal-card);
+  border: 2.5px solid var(--brutal-border);
+  border-radius: 3px;
+  box-shadow: 6px 6px 0 var(--brutal-shadow);
+  transition: box-shadow 0.1s, transform 0.1s;
+}
+:root[data-style="brutalist"] .inputbox:focus-within {
+  border-color: var(--brutal-border);
+  box-shadow: 6px 6px 0 var(--button);
+}
+:root[data-style="brutalist"][data-theme="dark"] .inputbox:focus-within {
+  box-shadow: 6px 6px 0 var(--accent-2);
+}
+:root[data-style="brutalist"] .queue {
+  background: var(--brutal-card);
+  border: 2.5px solid var(--brutal-border); border-bottom: none;
+  border-radius: 3px 3px 0 0;
+  box-shadow: 6px 0 0 var(--brutal-shadow);
+}
+:root[data-style="brutalist"] .inputbox.has-queue { border-top-left-radius: 0; border-top-right-radius: 0; }
+:root[data-style="brutalist"] .app.incognito .inputbox { border-style: dashed; border-color: var(--brutal-border); }
+
+:root[data-style="brutalist"] .new-chat {
+  background: var(--button); color: #fff; font-weight: 700;
+}
+:root[data-style="brutalist"] .new-chat:hover:not(:disabled) { background: var(--button); filter: brightness(1.08); }
+:root[data-style="brutalist"] .new-chat,
+:root[data-style="brutalist"] .new-folder,
+:root[data-style="brutalist"] .secondary-button,
+:root[data-style="brutalist"] .reload-button,
+:root[data-style="brutalist"] .primary-button,
+:root[data-style="brutalist"] .danger-button,
+:root[data-style="brutalist"] .small-button,
+:root[data-style="brutalist"] .inputbox .icon-button,
+:root[data-style="brutalist"] .edit-buttons .icon-button,
+:root[data-style="brutalist"] .to-bottom {
+  border: 2.5px solid var(--brutal-border);
+  border-radius: 3px;
+  box-shadow: 3px 3px 0 var(--brutal-shadow);
+  transition: transform 0.07s, box-shadow 0.07s, background-color 0.1s, filter 0.1s;
+}
+:root[data-style="brutalist"] .to-bottom { background: var(--brutal-card); }
+:root[data-style="brutalist"] .new-chat:active:not(:disabled),
+:root[data-style="brutalist"] .new-folder:active:not(:disabled),
+:root[data-style="brutalist"] .secondary-button:active:not(:disabled),
+:root[data-style="brutalist"] .reload-button:active:not(:disabled),
+:root[data-style="brutalist"] .primary-button:active:not(:disabled),
+:root[data-style="brutalist"] .danger-button:active:not(:disabled),
+:root[data-style="brutalist"] .small-button:active:not(:disabled),
+:root[data-style="brutalist"] .inputbox .icon-button:active:not(:disabled),
+:root[data-style="brutalist"] .edit-buttons .icon-button:active:not(:disabled) {
+  transform: translate(3px, 3px);
+  box-shadow: 0 0 0 var(--brutal-shadow);
+}
+:root[data-style="brutalist"] .to-bottom:active {
+  transform: translate(calc(-50% + 3px), 3px);
+  box-shadow: 0 0 0 var(--brutal-shadow);
+}
+:root[data-style="brutalist"] .search,
+:root[data-style="brutalist"] .field textarea,
+:root[data-style="brutalist"] .field input[type='number'],
+:root[data-style="brutalist"] .font-select,
+:root[data-style="brutalist"] .segmented,
+:root[data-style="brutalist"] .msg.user.editing textarea,
+:root[data-style="brutalist"] .style-card {
+  background: var(--brutal-card);
+  border: 2.5px solid var(--brutal-border);
+  border-radius: 3px;
+}
+:root[data-style="brutalist"] .segmented button { border-radius: 1px; font-weight: 600; }
+:root[data-style="brutalist"] .segmented button[aria-pressed="true"] {
+  background: var(--button); color: #fff; box-shadow: none;
+}
+:root[data-style="brutalist"] .style-card[aria-pressed="true"] {
+  background: var(--brutal-chrome);
+  box-shadow: 3px 3px 0 var(--brutal-shadow);
+}
+:root[data-style="brutalist"] .chat-row,
+:root[data-style="brutalist"] .folder,
+:root[data-style="brutalist"] .folder-header,
+:root[data-style="brutalist"] .search-result,
+:root[data-style="brutalist"] .popover-item,
+:root[data-style="brutalist"] .popover-row,
+:root[data-style="brutalist"] .topbar-button,
+:root[data-style="brutalist"] .actions button,
+:root[data-style="brutalist"] .incognito-tag { border-radius: 3px; }
+:root[data-style="brutalist"] .chat-row.active {
+  background: var(--brutal-chrome);
+  border: 2.5px solid var(--brutal-border);
+  box-shadow: 3px 3px 0 var(--brutal-shadow);
+  font-weight: 600;
+}
+:root[data-style="brutalist"] .chat-row.active::before { content: none; }
+:root[data-style="brutalist"] .popover,
+:root[data-style="brutalist"] .confirm-card,
+:root[data-style="brutalist"] .row-menu,
+:root[data-style="brutalist"] .ctx-pop,
+:root[data-style="brutalist"] .error-card {
+  background: var(--brutal-card);
+  border: 2.5px solid var(--brutal-border);
+  border-radius: 3px;
+  box-shadow: 6px 6px 0 var(--brutal-shadow);
+}
+:root[data-style="brutalist"] .settings-panel {
+  background: var(--brutal-card);
+  border-left: 2.5px solid var(--brutal-border);
+}
+:root[data-style="brutalist"] .settings-panel.left { border-left: none; border-right: 2.5px solid var(--brutal-border); }
+:root[data-style="brutalist"] .incognito-tag {
+  background: var(--brutal-card); color: var(--text);
+  border: 2px dashed var(--brutal-border); font-weight: 700;
+}
+
+/* --------------------------------------------------------------------------
+   3. FROSTED — Liquid glass islands floating over a rich multi-orb mesh.
+      Detached floating pill topbar, floating sidebar card, frosted glass
+      assistant cards, asymmetric glass user pills & specular edge highlights.
+   -------------------------------------------------------------------------- */
+:root[data-style="frosted"] {
+  --frosted-surface: rgba(255, 255, 255, 0.52);
+  --frosted-card: rgba(255, 255, 255, 0.44);
+  --frosted-strong: rgba(255, 255, 255, 0.72);
+  --frosted-edge: rgba(255, 255, 255, 0.78);
+  --frosted-inner: inset 0 1px 0 rgba(255, 255, 255, 0.9), inset 0 -1px 0 rgba(255, 255, 255, 0.25);
+  --frosted-shadow: 0 12px 36px rgba(24, 18, 56, 0.12), 0 2px 8px rgba(24, 18, 56, 0.06);
+}
+:root[data-style="frosted"][data-theme="dark"] {
+  --frosted-surface: color-mix(in srgb, var(--surface) 44%, rgba(16, 16, 28, 0.42));
+  --frosted-card: color-mix(in srgb, var(--surface) 38%, rgba(18, 18, 32, 0.36));
+  --frosted-strong: color-mix(in srgb, var(--surface) 64%, rgba(16, 16, 28, 0.62));
+  --frosted-edge: rgba(255, 255, 255, 0.18);
+  --frosted-inner: inset 0 1px 0 rgba(255, 255, 255, 0.22), inset 0 -1px 0 rgba(255, 255, 255, 0.04);
+  --frosted-shadow: 0 16px 44px rgba(0, 0, 0, 0.48), 0 2px 8px rgba(0, 0, 0, 0.28);
+}
+/* Vivid 4-orb liquid mesh so translucent glass islands genuinely refract colour */
+:root[data-style="frosted"] body {
+  background:
+    radial-gradient(52% 48% at 14% 16%, color-mix(in srgb, var(--accent-1) 42%, transparent), transparent 68%),
+    radial-gradient(48% 46% at 86% 22%, color-mix(in srgb, var(--accent-2) 38%, transparent), transparent 68%),
+    radial-gradient(50% 48% at 74% 88%, color-mix(in srgb, var(--accent-1) 34%, transparent), transparent 68%),
+    radial-gradient(46% 44% at 22% 84%, color-mix(in srgb, var(--accent-2) 32%, transparent), transparent 68%),
+    color-mix(in srgb, var(--surface) 88%, #eef2ff);
+  background-attachment: fixed;
+}
+:root[data-style="frosted"][data-theme="dark"] body {
+  background:
+    radial-gradient(52% 48% at 14% 16%, color-mix(in srgb, var(--accent-1) 38%, transparent), transparent 68%),
+    radial-gradient(48% 46% at 86% 22%, color-mix(in srgb, var(--accent-2) 34%, transparent), transparent 68%),
+    radial-gradient(50% 48% at 74% 88%, color-mix(in srgb, var(--accent-1) 30%, transparent), transparent 68%),
+    radial-gradient(46% 44% at 22% 84%, color-mix(in srgb, var(--accent-2) 26%, transparent), transparent 68%),
+    #0b0c16;
+  background-attachment: fixed;
+}
+:root[data-style="frosted"] body::before {
+  background:
+    radial-gradient(52% 48% at 16% 18%, color-mix(in srgb, var(--accent-1) 24%, transparent), transparent 68%),
+    radial-gradient(48% 46% at 84% 82%, color-mix(in srgb, var(--accent-2) 20%, transparent), transparent 68%),
+    color-mix(in srgb, var(--surface) 75%, #c9ccd8);
+}
+:root[data-style="frosted"][data-theme="dark"] body::before {
+  background:
+    radial-gradient(52% 48% at 16% 18%, color-mix(in srgb, var(--accent-1) 22%, transparent), transparent 68%),
+    radial-gradient(48% 46% at 84% 82%, color-mix(in srgb, var(--accent-2) 18%, transparent), transparent 68%),
+    #05050a;
+}
+/* Floating glass top bar island */
+:root[data-style="frosted"] .topbar {
+  margin: 10px 12px 0;
+  border-radius: 16px;
+  background: var(--frosted-surface);
+  border: 1px solid var(--frosted-edge);
+  -webkit-backdrop-filter: blur(28px) saturate(180%);
+  backdrop-filter: blur(28px) saturate(180%);
+  box-shadow: var(--frosted-shadow), var(--frosted-inner);
+}
+:root[data-style="frosted"] .load-bar {
+  left: 14px; max-width: calc(100% - 28px); border-radius: 999px;
+  background: linear-gradient(90deg, var(--accent-1), var(--accent-2));
+}
+:root[data-style="frosted"] .brand { text-shadow: 0 0 20px color-mix(in srgb, var(--accent-1) 40%, transparent); }
+/* Floating detached glass sidebar island */
+:root[data-style="frosted"] .sidebar {
+  background: transparent;
+  -webkit-backdrop-filter: none; backdrop-filter: none;
+}
+:root[data-style="frosted"] .sidebar-inner {
+  margin: 10px 0 10px 12px;
+  width: calc(100% - 12px);
+  min-width: 228px;
+  height: calc(100% - 20px);
+  border-radius: 20px;
+  background: var(--frosted-surface);
+  border: 1px solid var(--frosted-edge);
+  -webkit-backdrop-filter: blur(28px) saturate(180%);
+  backdrop-filter: blur(28px) saturate(180%);
+  box-shadow: var(--frosted-shadow), var(--frosted-inner);
+}
+:root[data-style="frosted"] .resizer::after { background: transparent; }
+:root[data-style="frosted"] .resizer:hover::after,
+:root[data-style="frosted"] .resizer.dragging::after { background: var(--accent-1); opacity: 0.7; }
+
+/* Frosted floating message islands */
+:root[data-style="frosted"] .msg { margin-bottom: 14px; }
+:root[data-style="frosted"] .msg.user .bubble {
+  background: color-mix(in srgb, var(--accent-1) 24%, var(--frosted-surface));
+  border: 1px solid var(--frosted-edge);
+  border-radius: 22px 22px 6px 22px;
+  padding: 10px 18px;
+  -webkit-backdrop-filter: blur(20px) saturate(170%);
+  backdrop-filter: blur(20px) saturate(170%);
+  box-shadow: 0 6px 20px color-mix(in srgb, var(--accent-1) 18%, transparent), var(--frosted-inner);
+}
+:root[data-style="frosted"] .msg.assistant {
+  background: var(--frosted-card);
+  border: 1px solid var(--frosted-edge);
+  border-radius: 20px;
+  padding: 14px 18px 8px;
+  -webkit-backdrop-filter: blur(20px) saturate(165%);
+  backdrop-filter: blur(20px) saturate(165%);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.08), var(--frosted-inner);
+}
+:root[data-style="frosted"][data-theme="dark"] .msg.assistant {
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.3), var(--frosted-inner);
+}
+:root[data-style="frosted"] .msg pre {
+  background: color-mix(in srgb, var(--code-bg) 75%, transparent);
+  border: 1px solid var(--frosted-edge);
+  border-radius: 14px;
+  box-shadow: var(--frosted-inner);
+}
+
+:root[data-style="frosted"] .inputbox {
+  background: var(--frosted-strong);
+  border: 1px solid var(--frosted-edge);
+  border-radius: 28px;
+  padding: 9px 10px;
+  -webkit-backdrop-filter: blur(28px) saturate(185%);
+  backdrop-filter: blur(28px) saturate(185%);
+  box-shadow: var(--frosted-shadow), var(--frosted-inner);
+}
+:root[data-style="frosted"] .inputbox:focus-within {
+  border-color: color-mix(in srgb, var(--accent-1) 65%, var(--frosted-edge));
+  box-shadow:
+    0 0 0 4px color-mix(in srgb, var(--accent-1) 24%, transparent),
+    var(--frosted-shadow),
+    var(--frosted-inner);
+}
+:root[data-style="frosted"] .queue {
+  background: var(--frosted-strong);
+  border: 1px solid var(--frosted-edge); border-bottom: none;
+  border-radius: 22px 22px 0 0;
+  -webkit-backdrop-filter: blur(28px) saturate(185%);
+  backdrop-filter: blur(28px) saturate(185%);
+  box-shadow: var(--frosted-inner);
+}
+:root[data-style="frosted"] .inputbox.has-queue { border-top-left-radius: 0; border-top-right-radius: 0; }
+:root[data-style="frosted"] .app.incognito .inputbox { border-style: dashed; border-color: var(--accent-1); }
+
+:root[data-style="frosted"] .inputbox .icon-button,
+:root[data-style="frosted"] .edit-buttons .icon-button {
+  border-radius: 50%;
+  background: linear-gradient(135deg, var(--button), color-mix(in srgb, var(--accent-2) 55%, var(--button)));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 4px 14px color-mix(in srgb, var(--accent-1) 40%, transparent);
+}
+:root[data-style="frosted"] .reload-button,
+:root[data-style="frosted"] .primary-button {
+  border-radius: 14px;
+  background: linear-gradient(135deg, var(--button), color-mix(in srgb, var(--accent-2) 55%, var(--button)));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4);
+}
+:root[data-style="frosted"] .popover,
+:root[data-style="frosted"] .confirm-card,
+:root[data-style="frosted"] .row-menu,
+:root[data-style="frosted"] .ctx-pop,
+:root[data-style="frosted"] .error-card {
+  background: var(--frosted-strong);
+  border: 1px solid var(--frosted-edge);
+  border-radius: 18px;
+  -webkit-backdrop-filter: blur(28px) saturate(180%);
+  backdrop-filter: blur(28px) saturate(180%);
+  box-shadow: var(--frosted-shadow), var(--frosted-inner);
+}
+:root[data-style="frosted"] .settings-panel {
+  background: var(--frosted-strong);
+  border-left: 1px solid var(--frosted-edge);
+  -webkit-backdrop-filter: blur(28px) saturate(180%);
+  backdrop-filter: blur(28px) saturate(180%);
+}
+:root[data-style="frosted"] .settings-panel.left { border-left: none; border-right: 1px solid var(--frosted-edge); }
+:root[data-style="frosted"] .to-bottom {
+  background: var(--frosted-strong);
+  border: 1px solid var(--frosted-edge);
+  -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px);
+  box-shadow: var(--frosted-shadow), var(--frosted-inner);
+}
+:root[data-style="frosted"] .new-chat,
+:root[data-style="frosted"] .new-folder,
+:root[data-style="frosted"] .search,
+:root[data-style="frosted"] .chat-row,
+:root[data-style="frosted"] .folder,
+:root[data-style="frosted"] .folder-header,
+:root[data-style="frosted"] .secondary-button,
+:root[data-style="frosted"] .segmented,
+:root[data-style="frosted"] .font-select,
+:root[data-style="frosted"] .style-card { border-radius: 12px; }
+:root[data-style="frosted"] .segmented button { border-radius: 9px; }
+:root[data-style="frosted"] .chat-row.active::before {
+  background: linear-gradient(180deg, var(--accent-1), var(--accent-2));
+  box-shadow: 0 0 10px color-mix(in srgb, var(--accent-1) 60%, transparent);
+}
+
+/* --------------------------------------------------------------------------
+   4. NEON — Cyberpunk / Sci-Fi HUD console.
+      Zero generic gradient: OLED pitch-black void (dark) or stark electric
+      lab-white (light) with fine cyber grid + CRT scanlines, sharp 0px edges,
+      glowing wireframe user console box, left-rail glowing transmission stream,
+      and monospace HUD chrome.
+   -------------------------------------------------------------------------- */
+:root[data-style="neon"] {
+  --neon-bg: #f6f8fc;
+  --neon-bg-incog: #e6ebf4;
+  --neon-surface: #ffffff;
+  --neon-line: color-mix(in srgb, var(--accent-1) 65%, transparent);
+  --neon-grid: color-mix(in srgb, var(--accent-1) 9%, transparent);
+  --neon-scan: color-mix(in srgb, var(--accent-1) 2.5%, transparent);
+  --neon-glow: 0 0 14px color-mix(in srgb, var(--accent-1) 26%, transparent);
+  --neon-glow-strong: 0 0 22px color-mix(in srgb, var(--accent-1) 42%, transparent), 0 0 6px color-mix(in srgb, var(--accent-2) 32%, transparent);
+}
+:root[data-style="neon"][data-theme="dark"] {
+  --neon-bg: #040409;
+  --neon-bg-incog: #020205;
+  --neon-surface: #090913;
+  --neon-line: color-mix(in srgb, var(--accent-1) 62%, transparent);
+  --neon-grid: color-mix(in srgb, var(--accent-1) 10%, transparent);
+  --neon-scan: rgba(255, 255, 255, 0.025);
+  --neon-glow: 0 0 16px color-mix(in srgb, var(--accent-1) 38%, transparent);
+  --neon-glow-strong: 0 0 28px color-mix(in srgb, var(--accent-1) 58%, transparent), 0 0 8px color-mix(in srgb, var(--accent-2) 48%, transparent);
+}
+:root[data-style="neon"][data-incognito][data-theme="dark"] { --neon-surface: #05050b; }
+:root[data-style="neon"] body {
+  background:
+    repeating-linear-gradient(to bottom, transparent 0 3px, var(--neon-scan) 3px 4px),
+    radial-gradient(75% 32% at 50% 100%, color-mix(in srgb, var(--accent-1) 18%, transparent), transparent 72%),
+    linear-gradient(to right, var(--neon-grid) 1px, transparent 1px) 0 0 / 32px 32px,
+    linear-gradient(to bottom, var(--neon-grid) 1px, transparent 1px) 0 0 / 32px 32px,
+    var(--neon-bg);
+  background-attachment: fixed;
+}
+:root[data-style="neon"][data-theme="dark"] body {
+  background:
+    repeating-linear-gradient(to bottom, transparent 0 3px, var(--neon-scan) 3px 4px),
+    radial-gradient(75% 38% at 50% 100%, color-mix(in srgb, var(--accent-1) 26%, transparent), transparent 72%),
+    radial-gradient(45% 28% at 50% 0%, color-mix(in srgb, var(--accent-2) 14%, transparent), transparent 72%),
+    linear-gradient(to right, var(--neon-grid) 1px, transparent 1px) 0 0 / 32px 32px,
+    linear-gradient(to bottom, var(--neon-grid) 1px, transparent 1px) 0 0 / 32px 32px,
+    var(--neon-bg);
+  background-attachment: fixed;
+}
+:root[data-style="neon"] body::before {
+  background:
+    repeating-linear-gradient(to bottom, transparent 0 3px, var(--neon-scan) 3px 4px),
+    linear-gradient(to right, var(--neon-grid) 1px, transparent 1px) 0 0 / 32px 32px,
+    linear-gradient(to bottom, var(--neon-grid) 1px, transparent 1px) 0 0 / 32px 32px,
+    var(--neon-bg-incog);
+}
+:root[data-style="neon"] .topbar {
+  background: var(--neon-surface);
+  border-top: 2px solid var(--accent-1);
+  border-bottom: 1px solid var(--neon-line);
+  box-shadow: 0 2px 22px color-mix(in srgb, var(--accent-1) 24%, transparent);
+}
+:root[data-style="neon"] .brand {
+  color: var(--accent-1);
+  text-shadow: 0 0 14px color-mix(in srgb, var(--accent-1) 75%, transparent);
+}
+:root[data-style="neon"] .greeting {
+  text-shadow: 0 0 20px color-mix(in srgb, var(--accent-1) 42%, transparent);
+}
+:root[data-style="neon"] .sidebar { background: var(--neon-surface); }
+:root[data-style="neon"] .resizer::after {
+  background: var(--neon-line);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--accent-1) 35%, transparent);
+}
+:root[data-style="neon"] .resizer:hover::after,
+:root[data-style="neon"] .resizer.dragging::after {
+  background: var(--accent-1); box-shadow: 0 0 12px var(--accent-1);
+}
+
+/* Wireframe glowing user HUD box + left-rail luminous assistant transmission */
+:root[data-style="neon"] .msg { margin-bottom: 18px; }
+:root[data-style="neon"] .msg.user .bubble {
+  background: color-mix(in srgb, var(--accent-1) 10%, var(--neon-surface));
+  border: 1px solid var(--accent-1);
+  border-right: 4px solid var(--accent-1);
+  border-radius: 0;
+  padding: 10px 16px;
+  box-shadow: var(--neon-glow), inset 0 0 18px color-mix(in srgb, var(--accent-1) 10%, transparent);
+}
+:root[data-style="neon"] .msg.assistant {
+  padding-left: 16px;
+  border-left: 2px solid color-mix(in srgb, var(--accent-2) 75%, var(--accent-1));
+  box-shadow: -8px 0 16px -10px color-mix(in srgb, var(--accent-2) 55%, transparent);
+}
+:root[data-style="neon"] .msg pre {
+  background: var(--neon-surface);
+  border: 1px solid var(--neon-line);
+  border-radius: 0;
+  box-shadow: inset 0 0 26px color-mix(in srgb, var(--accent-1) 9%, transparent);
+}
+:root[data-style="neon"] .streaming .content > :last-child::after {
+  color: var(--accent-1);
+  text-shadow: 0 0 10px var(--accent-1);
+}
+
+/* Sharp 0px HUD composer with luminous corner brackets */
+:root[data-style="neon"] .inputbox {
+  background: var(--neon-surface);
+  border: 1px solid var(--accent-1);
+  border-radius: 0;
+  box-shadow: var(--neon-glow), inset 0 0 20px color-mix(in srgb, var(--accent-1) 8%, transparent);
+}
+:root[data-style="neon"] .inputbox:focus-within {
+  border-color: var(--accent-1);
+  box-shadow: 0 0 0 1px var(--accent-1), var(--neon-glow-strong), inset 0 0 24px color-mix(in srgb, var(--accent-1) 12%, transparent);
+}
+:root[data-style="neon"] .queue {
+  background: var(--neon-surface);
+  border: 1px solid var(--accent-1); border-bottom: none;
+  border-radius: 0;
+}
+:root[data-style="neon"] .app.incognito .inputbox { border-style: dashed; border-color: var(--accent-1); }
+
+:root[data-style="neon"] .inputbox .icon-button,
+:root[data-style="neon"] .edit-buttons .icon-button,
+:root[data-style="neon"] .reload-button,
+:root[data-style="neon"] .primary-button {
+  border-radius: 0;
+  background: linear-gradient(135deg, var(--button), color-mix(in srgb, var(--accent-2) 55%, var(--button)));
+  box-shadow: var(--neon-glow);
+}
+:root[data-style="neon"] .inputbox .icon-button:hover:not(:disabled),
+:root[data-style="neon"] .edit-buttons .icon-button:hover:not(:disabled),
+:root[data-style="neon"] .reload-button:hover:not(:disabled),
+:root[data-style="neon"] .primary-button:hover:not(:disabled) {
+  box-shadow: var(--neon-glow-strong);
+}
+:root[data-style="neon"] .new-chat { border-color: var(--neon-line); }
+:root[data-style="neon"] .new-chat:hover:not(:disabled) {
+  border-color: var(--accent-1);
+  box-shadow: var(--neon-glow);
+}
+:root[data-style="neon"] .chat-row.active {
+  background: color-mix(in srgb, var(--accent-1) 15%, transparent);
+  box-shadow: inset 0 0 0 1px var(--neon-line), inset 0 0 16px color-mix(in srgb, var(--accent-1) 16%, transparent);
+}
+:root[data-style="neon"] .chat-row.active::before {
+  width: 3px; border-radius: 0; top: 0; bottom: 0;
+  background: linear-gradient(180deg, var(--accent-1), var(--accent-2));
+  box-shadow: 0 0 12px var(--accent-1);
+}
+:root[data-style="neon"] .load-bar {
+  background: linear-gradient(90deg, var(--accent-1), var(--accent-2));
+  box-shadow: 0 0 14px var(--accent-1);
+}
+:root[data-style="neon"] .popover,
+:root[data-style="neon"] .confirm-card,
+:root[data-style="neon"] .row-menu,
+:root[data-style="neon"] .ctx-pop,
+:root[data-style="neon"] .error-card {
+  background: var(--neon-surface);
+  border: 1px solid var(--accent-1);
+  border-radius: 0;
+  box-shadow: var(--neon-glow-strong);
+}
+:root[data-style="neon"] .settings-panel {
+  background: var(--neon-surface);
+  border-left: 1px solid var(--accent-1);
+  box-shadow: var(--neon-glow-strong);
+}
+:root[data-style="neon"] .settings-panel.left { border-left: none; border-right: 1px solid var(--accent-1); }
+:root[data-style="neon"] .new-chat,
+:root[data-style="neon"] .new-folder,
+:root[data-style="neon"] .search,
+:root[data-style="neon"] .chat-row,
+:root[data-style="neon"] .folder,
+:root[data-style="neon"] .folder-header,
+:root[data-style="neon"] .search-result,
+:root[data-style="neon"] .popover-item,
+:root[data-style="neon"] .popover-row,
+:root[data-style="neon"] .field textarea,
+:root[data-style="neon"] .field input[type='number'],
+:root[data-style="neon"] .font-select,
+:root[data-style="neon"] .segmented,
+:root[data-style="neon"] .segmented button,
+:root[data-style="neon"] .secondary-button,
+:root[data-style="neon"] .small-button,
+:root[data-style="neon"] .topbar-button,
+:root[data-style="neon"] .actions button,
+:root[data-style="neon"] .style-card,
+:root[data-style="neon"] .incognito-tag,
+:root[data-style="neon"] .to-bottom { border-radius: 0; }
+:root[data-style="neon"] .segmented button[aria-pressed="true"],
+:root[data-style="neon"] .style-card[aria-pressed="true"] {
+  box-shadow: inset 0 0 0 1px var(--accent-1), var(--neon-glow);
+}
+:root[data-style="neon"] .to-bottom {
+  background: var(--neon-surface);
+  border-color: var(--accent-1);
+  box-shadow: var(--neon-glow);
+}
+:root[data-style="neon"] .writing-dot { box-shadow: 0 0 10px var(--accent-1); }

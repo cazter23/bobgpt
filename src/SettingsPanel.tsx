@@ -1,10 +1,20 @@
 import { useEffect, useRef, useState } from 'react';
 import { useDialogFocus } from './useDialogFocus';
-import { listChatModels, listLoaded, type LoadedModel, type ModelOption } from './lmstudio';
+import {
+  CONTEXT_SLIDER_MAX,
+  MIN_CONTEXT,
+  contextToSlider,
+  estimateModelMemory,
+  formatMemoryBytes,
+  listChatModels,
+  listLoaded,
+  sliderToContext,
+  type LoadedModel,
+  type MemoryEstimate,
+  type ModelOption,
+} from './lmstudio';
 import type { ModelLoadSettings, OverflowPolicy, Settings } from './settings';
-import { CloseIcon } from './icons';
-
-const MIN_CONTEXT = 512;
+import { AlertIcon, CloseIcon } from './icons';
 
 type Props = {
   settings: Settings;
@@ -28,6 +38,7 @@ export default function SettingsPanel({
 }: Props) {
   const [current, setCurrent] = useState<Current | null | undefined>(undefined); // undefined = still looking
   const [gpuTouched, setGpuTouched] = useState(false);
+  const [estimate, setEstimate] = useState<MemoryEstimate | null>(null);
   const panelRef = useRef<HTMLElement>(null);
   useDialogFocus(panelRef);
 
@@ -63,6 +74,29 @@ export default function SettingsPanel({
   const wantedContext = saved.contextLength ?? current?.loaded.contextLength ?? 0;
   const contextChanged = !!current && wantedContext !== current.loaded.contextLength;
   const gpuPercent = Math.round((saved.gpuOffload ?? 1) * 100);
+
+  // Ask LM Studio how much memory these settings would need (debounced while sliding).
+  useEffect(() => {
+    if (!current || !wantedContext) {
+      setEstimate(null);
+      return;
+    }
+    let cancelled = false;
+    const clamped = Math.min(current.model.maxContext, Math.max(MIN_CONTEXT, wantedContext));
+    const timer = window.setTimeout(() => {
+      estimateModelMemory(current.model.key, {
+        contextLength: clamped,
+        gpuOffload: saved.gpuOffload,
+        keepInMemory: saved.keepInMemory,
+      }).then((res) => {
+        if (!cancelled) setEstimate(res);
+      });
+    }, 180);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [current, wantedContext, saved.gpuOffload, saved.keepInMemory]);
 
   function reload() {
     if (!current) return;
@@ -154,11 +188,28 @@ export default function SettingsPanel({
               <h3 className="model-heading">{current.model.name}</h3>
               <p className="hint">Changing these reloads the model.</p>
 
-              <label className="field">
-                <span className="field-label">
+              <div className="field">
+                <label className="field-label" htmlFor="context-length-input">
                   Context length <span className="field-value">max {current.model.maxContext.toLocaleString()}</span>
-                </span>
+                </label>
+                {current.model.maxContext > MIN_CONTEXT && (
+                  <input
+                    type="range"
+                    aria-label="Context length slider"
+                    min={0}
+                    max={CONTEXT_SLIDER_MAX}
+                    step={1}
+                    value={contextToSlider(wantedContext, current.model.maxContext)}
+                    onChange={(e) =>
+                      setModel(current.model.key, {
+                        contextLength: sliderToContext(Number(e.target.value), current.model.maxContext),
+                      })
+                    }
+                    disabled={busy}
+                  />
+                )}
                 <input
+                  id="context-length-input"
                   type="number"
                   min={MIN_CONTEXT}
                   max={current.model.maxContext}
@@ -167,8 +218,11 @@ export default function SettingsPanel({
                   onChange={(e) => setModel(current.model.key, { contextLength: Number(e.target.value) || undefined })}
                   disabled={busy}
                 />
-                <span className="hint">Loaded with {current.loaded.contextLength.toLocaleString()}</span>
-              </label>
+                <span className="hint">
+                  Loaded with {current.loaded.contextLength.toLocaleString()}
+                  {estimate && ` · Est. ${formatMemoryBytes(estimate.totalBytes)} (${formatMemoryBytes(estimate.contextBytes)} context)`}
+                </span>
+              </div>
 
               <label className="field">
                 <span className="field-label">
@@ -217,6 +271,16 @@ export default function SettingsPanel({
                   Keep model in memory <span className="hint">Reserves memory for the whole model. Off lets your computer swap it out.</span>
                 </span>
               </label>
+
+              {estimate && !estimate.passesGuardrails && (
+                <div className="memory-warn" role="alert">
+                  <AlertIcon />
+                  <span>
+                    <strong>May not fit in memory</strong> — estimated {formatMemoryBytes(estimate.totalBytes)} exceeds LM Studio's memory limit for
+                    this machine. Try lowering context length or GPU offload.
+                  </span>
+                </div>
+              )}
 
               {(contextChanged || gpuTouched) && (
                 <button className="reload-button" onClick={reload} disabled={busy}>

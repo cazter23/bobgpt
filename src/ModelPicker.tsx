@@ -1,9 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
-import { listChatModels, listLoaded, type LoadedModel, type ModelOption } from './lmstudio';
-import { CheckIcon, ChevronDownIcon, EjectIcon, SpinnerIcon, TrashIcon } from './icons';
+import {
+  CONTEXT_SLIDER_MAX,
+  MIN_CONTEXT,
+  contextToSlider,
+  estimateModelMemory,
+  formatMemoryBytes,
+  listChatModels,
+  listLoaded,
+  sliderToContext,
+  type LoadedModel,
+  type MemoryEstimate,
+  type ModelOption,
+} from './lmstudio';
+import { AlertIcon, CheckIcon, ChevronDownIcon, EjectIcon, SpinnerIcon, TrashIcon } from './icons';
 import type { ModelLoadSettings, Settings } from './settings';
-
-const MIN_CONTEXT = 512;
 
 type Props = {
   dot: string; // status dot colour class: ready, no-model, offline, checking
@@ -37,6 +47,7 @@ export default function ModelPicker({ dot, label, mono, loading,
   const [contextDraft, setContextDraft] = useState('');
   const [gpuDraft, setGpuDraft] = useState<number | undefined>(undefined); // 0 to 1; undefined = LM Studio's default
   const [keepDraft, setKeepDraft] = useState(false); // keep the model in memory
+  const [estimate, setEstimate] = useState<MemoryEstimate | null>(null);
   const [choices, setChoices] = useState<Choices | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -74,6 +85,27 @@ export default function ModelPicker({ dot, label, mono, loading,
       document.removeEventListener('keydown', onKey);
     };
   }, [open]);
+
+  // Ask LM Studio how much memory this model would need with the chosen settings (debounced while sliding).
+  useEffect(() => {
+    if (!pending) {
+      setEstimate(null);
+      return;
+    }
+    let cancelled = false;
+    const typed = Number(contextDraft);
+    const contextLength =
+      contextDraft.trim() && typed > 0 ? Math.min(pending.maxContext, Math.max(MIN_CONTEXT, Math.floor(typed))) : undefined;
+    const timer = window.setTimeout(() => {
+      estimateModelMemory(pending.key, { contextLength, gpuOffload: gpuDraft, keepInMemory: keepDraft }).then((res) => {
+        if (!cancelled) setEstimate(res);
+      });
+    }, 180);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [pending, contextDraft, gpuDraft, keepDraft]);
 
   const locked = disabled || !!loading;
 
@@ -130,11 +162,26 @@ export default function ModelPicker({ dot, label, mono, loading,
             <div className="load-step">
               <h3 className="load-title">Load {pending.name}</h3>
 
-              <label className="field">
-                <span className="field-label">
+              <div className="field">
+                <label className="field-label" htmlFor="load-context-input">
                   Context length <span className="field-value">max {pending.maxContext.toLocaleString()}</span>
-                </span>
+                </label>
+                {pending.maxContext > MIN_CONTEXT && (
+                  <input
+                    type="range"
+                    aria-label="Context length slider"
+                    min={0}
+                    max={CONTEXT_SLIDER_MAX}
+                    step={1}
+                    value={contextToSlider(
+                      contextDraft.trim() && Number(contextDraft) > 0 ? Number(contextDraft) : Math.min(pending.maxContext, 4096),
+                      pending.maxContext,
+                    )}
+                    onChange={(e) => setContextDraft(String(sliderToContext(Number(e.target.value), pending.maxContext)))}
+                  />
+                )}
                 <input
+                  id="load-context-input"
                   type="number"
                   min={MIN_CONTEXT}
                   max={pending.maxContext}
@@ -145,8 +192,17 @@ export default function ModelPicker({ dot, label, mono, loading,
                   onKeyDown={(e) => e.key === 'Enter' && confirmLoad()}
                   autoFocus
                 />
-                <span className="hint">A larger context uses more memory.</span>
-              </label>
+                <span className="hint">
+                  {estimate
+                    ? `Est. ${formatMemoryBytes(estimate.totalBytes)} (${formatMemoryBytes(estimate.contextBytes)} context)`
+                    : 'A larger context uses more memory.'}
+                </span>
+                {contextDraft.trim() !== '' && (
+                  <button className="link-button" onClick={() => setContextDraft('')}>
+                    Use LM Studio's default
+                  </button>
+                )}
+              </div>
 
               <label className="field">
                 <span className="field-label">
@@ -176,6 +232,16 @@ export default function ModelPicker({ dot, label, mono, loading,
                   Keep model in memory <span className="hint">Reserves memory for the whole model. Off lets your computer swap it out.</span>
                 </span>
               </label>
+
+              {estimate && !estimate.passesGuardrails && (
+                <div className="memory-warn" role="alert">
+                  <AlertIcon />
+                  <span>
+                    <strong>May not fit in memory</strong> — estimated {formatMemoryBytes(estimate.totalBytes)} exceeds LM Studio's memory limit
+                    for this machine. Try lowering context length or GPU offload.
+                  </span>
+                </div>
+              )}
 
               <div className="load-actions">
                 <button className="link-button" onClick={() => setPending(null)}>

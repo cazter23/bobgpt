@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { DEFAULT_SETTINGS, SETTINGS_KEY, loadSettings, saveSettings } from '../src/settings';
+import { DEFAULT_SETTINGS, SETTINGS_KEY, STYLES, loadSettings, saveSettings } from '../src/settings';
 
 const store = (value: unknown) => localStorage.setItem(SETTINGS_KEY, typeof value === 'string' ? value : JSON.stringify(value));
 
@@ -29,6 +29,7 @@ describe('loadSettings', () => {
       lineSpacing: 'airy',
       colour: 'neon',
       customColour: 'red',
+      style: 'steampunk',
       textFont: 'wingdings',
       codeFont: 7,
       thinking: 'maybe',
@@ -47,6 +48,14 @@ describe('loadSettings', () => {
     for (const lineSpacing of ['compact', 'normal', 'relaxed']) {
       store({ lineSpacing });
       expect(loadSettings().lineSpacing).toBe(lineSpacing);
+    }
+  });
+
+  it('remembers each style option, and uses Default when nothing is saved', () => {
+    expect(loadSettings().style).toBe('default');
+    for (const style of STYLES) {
+      store({ style });
+      expect(loadSettings().style).toBe(style);
     }
   });
 

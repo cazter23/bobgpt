@@ -8,6 +8,8 @@ export type LineSpacing = 'compact' | 'normal' | 'relaxed';
 export type ThinkingView = 'collapsed' | 'open' | 'hidden';
 export const COLOURS = ['default', 'ocean', 'sunset', 'forest', 'rose', 'ember', 'graphite', 'plain', 'custom'] as const;
 export type Colour = (typeof COLOURS)[number];
+export const STYLES = ['default', 'grid', 'brutalist', 'frosted', 'neon'] as const;
+export type Style = (typeof STYLES)[number];
 
 /** Load settings for one model. Anything left out uses LM Studio's own default. */
 export type ModelLoadSettings = {
@@ -27,6 +29,7 @@ export type Settings = {
   lineSpacing: LineSpacing; // the height of each line of chat text
   colour: Colour; // the background gradient and accent
   customColour: string; // "#rrggbb", used when colour is 'custom'
+  style: Style; // overall look: surfaces, borders, backdrop and shapes
   textFont: TextFont;
   codeFont: CodeFont;
   thinking: ThinkingView; // how a reasoning model's thinking is shown
@@ -47,6 +50,7 @@ export const DEFAULT_SETTINGS: Settings = {
   lineSpacing: 'normal',
   colour: 'default',
   customColour: '#7c5cff',
+  style: 'default',
   textFont: 'jakarta',
   codeFont: 'geist',
   thinking: 'collapsed',
@@ -74,6 +78,7 @@ export function loadSettings(): Settings {
       lineSpacing: s.lineSpacing === 'compact' || s.lineSpacing === 'relaxed' ? s.lineSpacing : 'normal',
       colour: COLOURS.includes(s.colour) ? s.colour : 'default',
       customColour: typeof s.customColour === 'string' && /^#[0-9a-f]{6}$/i.test(s.customColour) ? s.customColour : '#7c5cff',
+      style: STYLES.includes(s.style) ? s.style : 'default',
       textFont: TEXT_FONT_IDS.includes(s.textFont) ? s.textFont : 'jakarta',
       codeFont: CODE_FONT_IDS.includes(s.codeFont) ? s.codeFont : 'geist',
       thinking: s.thinking === 'open' || s.thinking === 'hidden' ? s.thinking : 'collapsed',

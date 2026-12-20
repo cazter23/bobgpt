@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CODE_FONTS, CODE_FONT_IDS, TEXT_FONTS, TEXT_FONT_IDS } from '../src/fonts';
-import { COLOURS } from '../src/settings';
+import { COLOURS, STYLES } from '../src/settings';
 import { applyAppearance, applyFonts, hueOf, swatchBackground } from '../src/theme';
 
 const root = document.documentElement;
@@ -35,6 +35,17 @@ describe('applyAppearance', () => {
     expect(root.getAttribute('data-spacing')).toBe('relaxed');
     applyAppearance('dark', 'medium', 'default', '#7c5cff');
     expect(root.getAttribute('data-spacing')).toBe('normal');
+  });
+
+  it('sets the style on <html>, and falls back to Default for an unknown or omitted style', () => {
+    for (const style of STYLES) {
+      applyAppearance('dark', 'medium', 'default', '#7c5cff', 'normal', style);
+      expect(root.getAttribute('data-style')).toBe(style);
+    }
+    applyAppearance('light', 'medium', 'default', '#7c5cff');
+    expect(root.getAttribute('data-style')).toBe('default');
+    applyAppearance('light', 'medium', 'default', '#7c5cff', 'normal', 'steampunk' as never);
+    expect(root.getAttribute('data-style')).toBe('default');
   });
 
   it('"system" follows the computer', () => {
@@ -149,8 +160,12 @@ describe('swatchBackground', () => {
 });
 
 describe('fonts', () => {
-  it('offers Comic Sans as a text font and JetBrains Mono as a code font', () => {
+  it('offers Comic Sans and the bundled monospace fonts as text fonts, and JetBrains Mono as a code font', () => {
     expect(TEXT_FONT_IDS).toContain('comic');
+    expect(TEXT_FONT_IDS).toContain('geist');
+    expect(TEXT_FONT_IDS).toContain('jetbrains');
+    expect(TEXT_FONT_IDS).toContain('fira');
+    expect(TEXT_FONT_IDS).toContain('source');
     expect(CODE_FONT_IDS).toContain('jetbrains');
   });
 

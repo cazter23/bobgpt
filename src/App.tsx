@@ -269,13 +269,14 @@ export default function App() {
     if (!saveSettings(settings)) setError("Couldn't save your settings: the browser's storage is full or blocked.");
   }, [settings]);
 
-  // Theme and text size. "System" follows the computer's light/dark setting as it changes.
+  // Theme, style and text size. "System" follows the computer's light/dark setting as it changes.
   useEffect(() => {
-    const apply = () => applyAppearance(settings.theme, settings.textSize, settings.colour, settings.customColour, settings.lineSpacing);
+    const apply = () =>
+      applyAppearance(settings.theme, settings.textSize, settings.colour, settings.customColour, settings.lineSpacing, settings.style);
     apply();
     if (settings.theme !== 'system') return;
     return followSystemTheme(apply);
-  }, [settings.theme, settings.textSize, settings.colour, settings.customColour, settings.lineSpacing]);
+  }, [settings.theme, settings.textSize, settings.colour, settings.customColour, settings.lineSpacing, settings.style]);
 
   useEffect(() => {
     applyFonts(settings.textFont, settings.codeFont);
