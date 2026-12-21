@@ -10,6 +10,27 @@ export const COLOURS = ['default', 'ocean', 'sunset', 'forest', 'rose', 'ember',
 export type Colour = (typeof COLOURS)[number];
 export const STYLES = ['default', 'grid', 'brutalist', 'frosted', 'neon'] as const;
 export type Style = (typeof STYLES)[number];
+export const BACKENDS = ['lmstudio', 'ollama', 'openai'] as const;
+export type Backend = (typeof BACKENDS)[number];
+
+/** Where each local server listens by default. */
+export function defaultServerUrl(backend: Backend): string {
+  if (backend === 'ollama') return 'http://127.0.0.1:11434';
+  if (backend === 'openai') return 'http://127.0.0.1:8080';
+  return 'http://127.0.0.1:1234';
+}
+
+/** Accepts only http URLs on localhost or 127.0.0.1; returns the clean base URL, or null. */
+export function normalizeLocalUrl(raw: string): string | null {
+  try {
+    const url = new URL(raw.trim());
+    if (url.protocol !== 'http:') return null;
+    if (url.hostname !== 'localhost' && url.hostname !== '127.0.0.1') return null;
+    return url.origin;
+  } catch {
+    return null;
+  }
+}
 
 /** Load settings for one model. Anything left out uses LM Studio's own default. */
 export type ModelLoadSettings = {
@@ -19,6 +40,9 @@ export type ModelLoadSettings = {
 };
 
 export type Settings = {
+  backend: Backend; // which local AI server to talk to
+  serverUrl: string; // the local server's base URL (localhost or 127.0.0.1 only)
+  selectedModel: string; // chosen model for Ollama / OpenAI-compatible servers ('' = first available)
   systemPrompt: string;
   temperature: number;
   maxTokens: number | null; // null = no limit
@@ -40,6 +64,9 @@ export type Settings = {
 };
 
 export const DEFAULT_SETTINGS: Settings = {
+  backend: 'lmstudio',
+  serverUrl: 'http://127.0.0.1:1234',
+  selectedModel: '',
   systemPrompt: '',
   temperature: 0.8,
   maxTokens: null,
@@ -67,7 +94,11 @@ const isNumber = (v: unknown): v is number => typeof v === 'number' && Number.is
 export function loadSettings(): Settings {
   try {
     const s = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '{}');
+    const backend: Backend = BACKENDS.includes(s.backend) ? s.backend : DEFAULT_SETTINGS.backend;
     return {
+      backend,
+      serverUrl: (typeof s.serverUrl === 'string' ? normalizeLocalUrl(s.serverUrl) : null) ?? defaultServerUrl(backend),
+      selectedModel: typeof s.selectedModel === 'string' ? s.selectedModel : '',
       systemPrompt: typeof s.systemPrompt === 'string' ? s.systemPrompt : DEFAULT_SETTINGS.systemPrompt,
       temperature: isNumber(s.temperature) ? s.temperature : DEFAULT_SETTINGS.temperature,
       maxTokens: isNumber(s.maxTokens) && s.maxTokens > 0 ? s.maxTokens : null,

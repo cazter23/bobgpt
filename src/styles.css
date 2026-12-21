@@ -537,13 +537,13 @@ body {
 legend.field-label { display: block; margin-bottom: 6px; }
 .field-value { color: var(--muted); font-weight: 400; }
 .hint { color: var(--muted); font-size: 12px; font-weight: 400; }
-.field textarea, .field input[type='number'] {
+.field textarea, .field input[type='number'], .field input[type='text'] {
   font: inherit; font-size: 14px; color: var(--text);
   background: var(--bg); border: 1px solid var(--border); border-radius: 10px;
   padding: 8px 10px; outline: none;
 }
 .field textarea { resize: vertical; }
-.field textarea:focus, .field input[type='number']:focus { border-color: var(--accent-1); }
+.field textarea:focus, .field input[type='number']:focus, .field input[type='text']:focus { border-color: var(--accent-1); }
 .field input:disabled { opacity: 0.5; }
 .field input[type='range'] { accent-color: var(--accent-1); }
 .choice { display: flex; align-items: flex-start; gap: 8px; padding: 4px 0; font-size: 14px; cursor: pointer; }
@@ -826,7 +826,7 @@ body::before {
 .load-bar { background: var(--accent-1); }
 
 .new-chat, .new-folder, .chat-row, .folder, .folder-header, .chat-list.drop-over, .popover-item, .popover-row,
-.field textarea, .field input[type='number'], .reload-button, .font-select, .segmented, .secondary-button,
+.field textarea, .field input[type='number'], .field input[type='text'], .reload-button, .font-select, .segmented, .secondary-button,
 .inputbox .icon-button, .msg pre { border-radius: 8px; }
 .segmented button { border-radius: 6px; }
 .msg.user .bubble { border-radius: 12px; }
@@ -1326,7 +1326,7 @@ body::before {
 :root[data-style="grid"] .ctx-pop,
 :root[data-style="grid"] .error-card,
 :root[data-style="grid"] .field textarea,
-:root[data-style="grid"] .field input[type='number'],
+:root[data-style="grid"] .field input[type='number'], :root[data-style="grid"] .field input[type='text'],
 :root[data-style="grid"] .reload-button,
 :root[data-style="grid"] .primary-button,
 :root[data-style="grid"] .danger-button,
@@ -1480,7 +1480,7 @@ body::before {
 }
 :root[data-style="brutalist"] .search,
 :root[data-style="brutalist"] .field textarea,
-:root[data-style="brutalist"] .field input[type='number'],
+:root[data-style="brutalist"] .field input[type='number'], :root[data-style="brutalist"] .field input[type='text'],
 :root[data-style="brutalist"] .font-select,
 :root[data-style="brutalist"] .segmented,
 :root[data-style="brutalist"] .msg.user.editing textarea,
@@ -1910,7 +1910,7 @@ body::before {
 :root[data-style="neon"] .popover-item,
 :root[data-style="neon"] .popover-row,
 :root[data-style="neon"] .field textarea,
-:root[data-style="neon"] .field input[type='number'],
+:root[data-style="neon"] .field input[type='number'], :root[data-style="neon"] .field input[type='text'],
 :root[data-style="neon"] .font-select,
 :root[data-style="neon"] .segmented,
 :root[data-style="neon"] .segmented button,

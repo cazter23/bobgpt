@@ -18,7 +18,12 @@ function devContentSecurityPolicy(): Plugin {
       return html.replace(meta, (_, before: string, policy: string, after: string) => {
         const loosened = policy
           .replace("script-src 'self'", "script-src 'self' 'unsafe-inline'")
-          .replace(/connect-src ([^;]*)/, 'connect-src $1 ws://localhost:* ws://127.0.0.1:*');
+          .replace(/connect-src ([^;]*)/, (_, sources: string) => {
+            // The built policy already allows local WebSockets; only add what the dev server needs if it's missing.
+            const present = new Set(sources.trim().split(/\s+/));
+            const missing = ['ws://localhost:*', 'ws://127.0.0.1:*'].filter((source) => !present.has(source));
+            return `connect-src ${sources}${missing.length ? ` ${missing.join(' ')}` : ''}`;
+          });
         return before + loosened + after;
       });
     },

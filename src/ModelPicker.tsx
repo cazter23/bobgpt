@@ -13,7 +13,8 @@ import {
   type ModelOption,
 } from './lmstudio';
 import { AlertIcon, CheckIcon, ChevronDownIcon, EjectIcon, SpinnerIcon, TrashIcon } from './icons';
-import type { ModelLoadSettings, Settings } from './settings';
+import { listAvailableModels, offlineMessage } from './backend';
+import type { Backend, ModelLoadSettings, Settings } from './settings';
 
 type Props = {
   dot: string; // status dot colour class: ready, no-model, offline, checking
@@ -22,20 +23,33 @@ type Props = {
   loading: { name: string; progress: number; stopping?: boolean; message?: string } | null;
   disabled: boolean; // a reply is being written
   currentId: string | null; // what the top bar says is loaded
+  backend: Backend;
+  serverUrl: string;
   modelSettings: Settings['models']; // each model's remembered load settings
   onSelect: (model: ModelOption, options: ModelLoadSettings) => void;
+  onChooseModel: (id: string) => void; // pick a model on a non-LM-Studio backend right away
   onCancel: () => void; // stop a load in progress
-  onEject: (name: string) => void; // unload the loaded model
+  onEject: (name: string, id: string) => void; // unload the loaded model
 };
 
-type Choices = { models: ModelOption[]; loaded: LoadedModel[] };
+type PickerModel = {
+  key: string;
+  name: string;
+  sizeBytes?: number;
+  maxContext?: number;
+};
+
+type Choices = { models: PickerModel[]; loaded: LoadedModel[] };
 
 /** The model name in the top bar. Click it to pick a different downloaded model. */
 export default function ModelPicker({ dot, label, mono, loading,
   disabled,
   currentId,
+  backend,
+  serverUrl,
   modelSettings,
   onSelect,
+  onChooseModel,
   onCancel,
   onEject,
 }: Props) {
@@ -57,13 +71,19 @@ export default function ModelPicker({ dot, label, mono, loading,
     setChoices(null);
     setProblem(null);
     setPending(null);
-    Promise.all([listChatModels(), listLoaded()])
-      .then(([models, loaded]) => !cancelled && setChoices({ models, loaded }))
-      .catch(() => !cancelled && setProblem("Couldn't get the model list. Is LM Studio's server running?"));
+    if (backend === 'lmstudio') {
+      Promise.all([listChatModels(serverUrl), listLoaded(serverUrl)])
+        .then(([models, loaded]) => !cancelled && setChoices({ models, loaded }))
+        .catch(() => !cancelled && setProblem("Couldn't get the model list. Is LM Studio's server running?"));
+    } else {
+      listAvailableModels(backend, serverUrl)
+        .then((models) => !cancelled && setChoices({ models, loaded: [] }))
+        .catch(() => !cancelled && setProblem(offlineMessage(backend, serverUrl)));
+    }
     return () => {
       cancelled = true;
     };
-  }, [open]);
+  }, [open, backend, serverUrl]);
 
   // Close on a click outside, or Escape.
   useEffect(() => {
@@ -95,7 +115,7 @@ export default function ModelPicker({ dot, label, mono, loading,
     const contextLength =
       contextDraft.trim() && typed > 0 ? Math.min(pending.maxContext, Math.max(MIN_CONTEXT, Math.floor(typed))) : undefined;
     const timer = window.setTimeout(() => {
-      estimateModelMemory(pending.key, { contextLength, gpuOffload: gpuDraft, keepInMemory: keepDraft }).then((res) => {
+      estimateModelMemory(pending.key, { contextLength, gpuOffload: gpuDraft, keepInMemory: keepDraft }, serverUrl).then((res) => {
         if (!cancelled) setEstimate(res);
       });
     }, 180);
@@ -103,16 +123,17 @@ export default function ModelPicker({ dot, label, mono, loading,
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [pending, contextDraft, gpuDraft, keepDraft]);
+  }, [pending, contextDraft, gpuDraft, keepDraft, serverUrl]);
 
   const locked = disabled || !!loading;
 
-  function startLoadStep(model: ModelOption) {
+  function startLoadStep(model: PickerModel) {
+    if (model.maxContext === undefined) return;
     const saved = modelSettings[model.key] ?? {};
     setContextDraft(saved.contextLength ? String(saved.contextLength) : '');
     setGpuDraft(saved.gpuOffload);
     setKeepDraft(saved.keepInMemory === true);
-    setPending(model);
+    setPending({ key: model.key, name: model.name, sizeBytes: model.sizeBytes ?? 0, maxContext: model.maxContext });
   }
 
   function confirmLoad() {
@@ -254,10 +275,15 @@ export default function ModelPicker({ dot, label, mono, loading,
 
           {!pending && problem && <p className="popover-note">{problem}</p>}
           {!pending && !problem && !choices && <p className="popover-note">Loading models…</p>}
-          {!pending && choices?.models.length === 0 && <p className="popover-note">No downloaded models found.</p>}
+          {!pending && choices?.models.length === 0 && (
+            <p className="popover-note">{backend === 'lmstudio' ? 'No downloaded models found.' : 'No models found.'}</p>
+          )}
           {!pending && choices?.models.map((m) => {
             // Tick only the model the top bar names. (While a model is still loading, the SDK already lists it.)
-            const isLoaded = !!currentId && choices.loaded.some((l) => l.identifier === currentId && l.key === m.key);
+            const isLoaded =
+              backend === 'lmstudio'
+                ? !!currentId && choices.loaded.some((l) => l.identifier === currentId && l.key === m.key)
+                : !!currentId && currentId === m.key;
             return (
               <div key={m.key} className="popover-row">
                 <button
@@ -266,21 +292,25 @@ export default function ModelPicker({ dot, label, mono, loading,
                   aria-selected={isLoaded}
                   onClick={() => {
                     if (isLoaded) setOpen(false);
-                    else startLoadStep(m);
+                    else if (backend === 'lmstudio') startLoadStep(m);
+                    else {
+                      setOpen(false);
+                      onChooseModel(m.key);
+                    }
                   }}
                 >
                   <span className="popover-check">{isLoaded && <CheckIcon />}</span>
                   <span className="popover-name">{m.name}</span>
-                  <span className="popover-size">{formatMemoryBytes(m.sizeBytes)}</span>
+                  {m.sizeBytes !== undefined && <span className="popover-size">{formatMemoryBytes(m.sizeBytes)}</span>}
                 </button>
-                {isLoaded && (
+                {isLoaded && (backend === 'lmstudio' || backend === 'ollama') && (
                   <button
                     className="eject-button"
                     aria-label="Eject"
                     title="Eject model"
                     onClick={() => {
                       setOpen(false);
-                      onEject(m.name);
+                      onEject(m.name, m.key);
                     }}
                   >
                     <EjectIcon />

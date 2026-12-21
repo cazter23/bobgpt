@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { DEFAULT_SETTINGS, SETTINGS_KEY, STYLES, loadSettings, saveSettings } from '../src/settings';
+import { BACKENDS, DEFAULT_SETTINGS, SETTINGS_KEY, STYLES, defaultServerUrl, loadSettings, saveSettings } from '../src/settings';
 
 const store = (value: unknown) => localStorage.setItem(SETTINGS_KEY, typeof value === 'string' ? value : JSON.stringify(value));
 
@@ -73,6 +73,42 @@ describe('loadSettings', () => {
 
   it('still reads settings under the original storage name', () => {
     expect(SETTINGS_KEY).toBe('homegpt-settings');
+  });
+
+  it('defaults to LM Studio on its local URL with no model selected', () => {
+    expect(loadSettings()).toMatchObject({
+      backend: 'lmstudio',
+      serverUrl: 'http://127.0.0.1:1234',
+      selectedModel: '',
+    });
+  });
+
+  it('validates backend, serverUrl and selectedModel', () => {
+    store({ backend: 'skynet', serverUrl: 'http://evil.example:1234', selectedModel: 42 });
+    expect(loadSettings()).toMatchObject({
+      backend: 'lmstudio',
+      serverUrl: 'http://127.0.0.1:1234',
+      selectedModel: '',
+    });
+
+    for (const backend of BACKENDS) {
+      store({ backend, serverUrl: 'https://example.com:1234', selectedModel: 'model-x' });
+      expect(loadSettings()).toMatchObject({
+        backend,
+        serverUrl: defaultServerUrl(backend),
+        selectedModel: 'model-x',
+      });
+    }
+
+    store({ backend: 'ollama', serverUrl: 'http://localhost:11434/', selectedModel: 'llama3:latest' });
+    expect(loadSettings()).toMatchObject({
+      backend: 'ollama',
+      serverUrl: 'http://localhost:11434',
+      selectedModel: 'llama3:latest',
+    });
+
+    store({ backend: 'openai', serverUrl: 'http://192.168.1.5:8080' });
+    expect(loadSettings().serverUrl).toBe('http://127.0.0.1:8080');
   });
 });
 

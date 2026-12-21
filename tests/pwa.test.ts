@@ -61,9 +61,9 @@ describe('the page', () => {
       .map(([name, ...sources]) => [name, sources]),
   );
 
-  it('still only allows talking to itself and LM Studio on port 1234 (the privacy rule)', () => {
+  it('still only allows talking to itself and local AI servers on localhost / 127.0.0.1 (the privacy rule)', () => {
     expect(policy['connect-src']).toContain("'self'");
-    for (const source of policy['connect-src']) expect(source).toMatch(/^('self'|(http|ws):\/\/(localhost|127\.0\.0\.1):1234)$/);
+    for (const source of policy['connect-src']) expect(source).toMatch(/^('self'|(http|ws):\/\/(localhost|127\.0\.0\.1):(\*|1234))$/);
   });
 
   it('loads code, styles, images and fonts only from itself, and nothing else from anywhere', () => {

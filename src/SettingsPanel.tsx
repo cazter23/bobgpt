@@ -13,11 +13,12 @@ import {
   type MemoryEstimate,
   type ModelOption,
 } from './lmstudio';
-import type { ModelLoadSettings, OverflowPolicy, Settings } from './settings';
+import type { Backend, ModelLoadSettings, OverflowPolicy, Settings } from './settings';
 import { AlertIcon, CloseIcon } from './icons';
 
 type Props = {
   settings: Settings;
+  backend: Backend;
   onChange: (settings: Settings) => void;
   onClose: () => void;
   onReload: (key: string, name: string, options: ModelLoadSettings) => void;
@@ -31,6 +32,7 @@ type Current = { model: ModelOption; loaded: LoadedModel };
 /** The model & chat settings panel that slides in from the right. */
 export default function SettingsPanel({
   settings,
+  backend,
   onChange,
   onClose,
   onReload,
@@ -52,9 +54,13 @@ export default function SettingsPanel({
 
   // Find out which model is loaded, and how.
   useEffect(() => {
+    if (backend !== 'lmstudio') {
+      setCurrent(null);
+      return;
+    }
     let cancelled = false;
     setGpuTouched(false);
-    Promise.all([listChatModels(), listLoaded()])
+    Promise.all([listChatModels(settings.serverUrl), listLoaded(settings.serverUrl)])
       .then(([models, loaded]) => {
         if (cancelled) return;
         const active = (currentId ? loaded.find((l) => l.identifier === currentId) : undefined) ?? loaded[0];
@@ -65,7 +71,7 @@ export default function SettingsPanel({
     return () => {
       cancelled = true;
     };
-  }, [version, currentId]);
+  }, [version, currentId, backend, settings.serverUrl]);
 
   const set = (patch: Partial<Settings>) => onChange({ ...settings, ...patch });
   const setModel = (key: string, patch: Partial<ModelLoadSettings>) =>
@@ -86,11 +92,15 @@ export default function SettingsPanel({
     let cancelled = false;
     const clamped = Math.min(current.model.maxContext, Math.max(MIN_CONTEXT, wantedContext));
     const timer = window.setTimeout(() => {
-      estimateModelMemory(current.model.key, {
-        contextLength: clamped,
-        gpuOffload: saved.gpuOffload,
-        keepInMemory: saved.keepInMemory,
-      }).then((res) => {
+      estimateModelMemory(
+        current.model.key,
+        {
+          contextLength: clamped,
+          gpuOffload: saved.gpuOffload,
+          keepInMemory: saved.keepInMemory,
+        },
+        settings.serverUrl,
+      ).then((res) => {
         if (!cancelled) setEstimate(res);
       });
     }, 180);
@@ -98,7 +108,7 @@ export default function SettingsPanel({
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [current, wantedContext, saved.gpuOffload, saved.keepInMemory]);
+  }, [current, wantedContext, saved.gpuOffload, saved.keepInMemory, settings.serverUrl]);
 
   function reload() {
     if (!current) return;
@@ -183,113 +193,119 @@ export default function SettingsPanel({
 
           <hr />
 
-          {current === undefined && <p className="hint">Checking the loaded model…</p>}
-          {current === null && <p className="hint">No model is loaded, or LM Studio can't be reached. Load one to change its settings.</p>}
-          {current && (
+          {backend === 'lmstudio' ? (
             <>
-              <h3 className="model-heading">{current.model.name}</h3>
-              <p className="hint">Changing these reloads the model.</p>
+              {current === undefined && <p className="hint">Checking the loaded model…</p>}
+              {current === null && <p className="hint">No model is loaded, or LM Studio can't be reached. Load one to change its settings.</p>}
+              {current && (
+                <>
+                  <h3 className="model-heading">{current.model.name}</h3>
+                  <p className="hint">Changing these reloads the model.</p>
 
-              <div className="field">
-                <label className="field-label" htmlFor="context-length-input">
-                  Context length <span className="field-value">max {current.model.maxContext.toLocaleString()}</span>
-                </label>
-                {current.model.maxContext > MIN_CONTEXT && (
-                  <input
-                    type="range"
-                    aria-label="Context length slider"
-                    min={0}
-                    max={CONTEXT_SLIDER_MAX}
-                    step={1}
-                    value={contextToSlider(wantedContext, current.model.maxContext)}
-                    onChange={(e) =>
-                      setModel(current.model.key, {
-                        contextLength: sliderToContext(Number(e.target.value), current.model.maxContext),
-                      })
-                    }
-                    disabled={busy}
-                  />
-                )}
-                <input
-                  id="context-length-input"
-                  type="number"
-                  min={MIN_CONTEXT}
-                  max={current.model.maxContext}
-                  step={1024}
-                  value={wantedContext}
-                  onChange={(e) => setModel(current.model.key, { contextLength: Number(e.target.value) || undefined })}
-                  disabled={busy}
-                />
-                <span className="hint">
-                  Loaded with {current.loaded.contextLength.toLocaleString()}
-                  {estimate && ` · Est. ${formatMemoryBytes(estimate.totalBytes)} (${formatMemoryBytes(estimate.contextBytes)} context)`}
-                </span>
-              </div>
+                  <div className="field">
+                    <label className="field-label" htmlFor="context-length-input">
+                      Context length <span className="field-value">max {current.model.maxContext.toLocaleString()}</span>
+                    </label>
+                    {current.model.maxContext > MIN_CONTEXT && (
+                      <input
+                        type="range"
+                        aria-label="Context length slider"
+                        min={0}
+                        max={CONTEXT_SLIDER_MAX}
+                        step={1}
+                        value={contextToSlider(wantedContext, current.model.maxContext)}
+                        onChange={(e) =>
+                          setModel(current.model.key, {
+                            contextLength: sliderToContext(Number(e.target.value), current.model.maxContext),
+                          })
+                        }
+                        disabled={busy}
+                      />
+                    )}
+                    <input
+                      id="context-length-input"
+                      type="number"
+                      min={MIN_CONTEXT}
+                      max={current.model.maxContext}
+                      step={1024}
+                      value={wantedContext}
+                      onChange={(e) => setModel(current.model.key, { contextLength: Number(e.target.value) || undefined })}
+                      disabled={busy}
+                    />
+                    <span className="hint">
+                      Loaded with {current.loaded.contextLength.toLocaleString()}
+                      {estimate && ` · Est. ${formatMemoryBytes(estimate.totalBytes)} (${formatMemoryBytes(estimate.contextBytes)} context)`}
+                    </span>
+                  </div>
 
-              <label className="field">
-                <span className="field-label">
-                  GPU offload{' '}
-                  <span className="field-value">
-                    {saved.gpuOffload === undefined ? 'Default' : gpuPercent === 100 ? 'Max' : `${gpuPercent}%`}
-                  </span>
-                </span>
-                <input
-                  type="range"
-                  min={0}
-                  max={100}
-                  step={5}
-                  value={gpuPercent}
-                  onChange={(e) => {
-                    setGpuTouched(true);
-                    setModel(current.model.key, { gpuOffload: Number(e.target.value) / 100 });
-                  }}
-                  disabled={busy}
-                />
-                {saved.gpuOffload !== undefined && (
-                  <button
-                    className="link-button"
-                    onClick={() => {
-                      setGpuTouched(true);
-                      setModel(current.model.key, { gpuOffload: undefined });
-                    }}
-                    disabled={busy}
-                  >
-                    Use LM Studio's default
-                  </button>
-                )}
-              </label>
+                  <label className="field">
+                    <span className="field-label">
+                      GPU offload{' '}
+                      <span className="field-value">
+                        {saved.gpuOffload === undefined ? 'Default' : gpuPercent === 100 ? 'Max' : `${gpuPercent}%`}
+                      </span>
+                    </span>
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      step={5}
+                      value={gpuPercent}
+                      onChange={(e) => {
+                        setGpuTouched(true);
+                        setModel(current.model.key, { gpuOffload: Number(e.target.value) / 100 });
+                      }}
+                      disabled={busy}
+                    />
+                    {saved.gpuOffload !== undefined && (
+                      <button
+                        className="link-button"
+                        onClick={() => {
+                          setGpuTouched(true);
+                          setModel(current.model.key, { gpuOffload: undefined });
+                        }}
+                        disabled={busy}
+                      >
+                        Use LM Studio's default
+                      </button>
+                    )}
+                  </label>
 
-              <label className="choice">
-                <input
-                  type="checkbox"
-                  checked={saved.keepInMemory === true}
-                  onChange={(e) => {
-                    setGpuTouched(true);
-                    setModel(current.model.key, { keepInMemory: e.target.checked });
-                  }}
-                  disabled={busy}
-                />
-                <span>
-                  Keep model in memory <span className="hint">Reserves memory for the whole model. Off lets your computer swap it out.</span>
-                </span>
-              </label>
+                  <label className="choice">
+                    <input
+                      type="checkbox"
+                      checked={saved.keepInMemory === true}
+                      onChange={(e) => {
+                        setGpuTouched(true);
+                        setModel(current.model.key, { keepInMemory: e.target.checked });
+                      }}
+                      disabled={busy}
+                    />
+                    <span>
+                      Keep model in memory <span className="hint">Reserves memory for the whole model. Off lets your computer swap it out.</span>
+                    </span>
+                  </label>
 
-              {estimate && !estimate.passesGuardrails && (
-                <div className="memory-warn" role="alert">
-                  <AlertIcon />
-                  <span>
-                    <strong>May not fit in memory</strong> — estimated {formatMemoryBytes(estimate.totalBytes)} exceeds LM Studio's memory limit for
-                    this machine. Try lowering context length or GPU offload.
-                  </span>
-                </div>
-              )}
+                  {estimate && !estimate.passesGuardrails && (
+                    <div className="memory-warn" role="alert">
+                      <AlertIcon />
+                      <span>
+                        <strong>May not fit in memory</strong> — estimated {formatMemoryBytes(estimate.totalBytes)} exceeds LM Studio's memory limit for
+                        this machine. Try lowering context length or GPU offload.
+                      </span>
+                    </div>
+                  )}
 
-              {(contextChanged || gpuTouched) && (
-                <button className="reload-button" onClick={reload} disabled={busy}>
-                  Reload model
-                </button>
+                  {(contextChanged || gpuTouched) && (
+                    <button className="reload-button" onClick={reload} disabled={busy}>
+                      Reload model
+                    </button>
+                  )}
+                </>
               )}
             </>
+          ) : (
+            <p className="hint">Model loading and hardware settings are managed by Ollama / your local server.</p>
           )}
         </div>
       </aside>

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
-import { DEFAULT_SETTINGS, type Colour, type Settings, type Style } from './settings';
+import { DEFAULT_SETTINGS, defaultServerUrl, normalizeLocalUrl, type Colour, type Settings, type Style } from './settings';
 import { swatchBackground } from './theme';
 import { CODE_FONTS, TEXT_FONTS, TEXT_FONT_GROUPS, loadAllFonts, type CodeFont, type TextFont } from './fonts';
 import { CloseIcon } from './icons';
@@ -55,15 +55,17 @@ function Segmented<T extends string>({
   value,
   options,
   onChange,
+  disabled = false,
 }: {
   value: T;
   options: [T, string][];
   onChange: (value: T) => void;
+  disabled?: boolean;
 }) {
   return (
     <div className="segmented" role="group">
       {options.map(([v, label]) => (
-        <button key={v} aria-pressed={value === v} onClick={() => onChange(v)}>
+        <button key={v} aria-pressed={value === v} onClick={() => onChange(v)} disabled={disabled}>
           {label}
         </button>
       ))}
@@ -76,9 +78,34 @@ export default function PreferencesPanel({ settings, onChange, onClose, chatCoun
   const [tab, setTab] = useState<Tab>('look');
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [dataNote, setDataNote] = useState<string | null>(null);
+  const [serverUrlDraft, setServerUrlDraft] = useState(settings.serverUrl);
   const fileInput = useRef<HTMLInputElement>(null);
   const panelRef = useRef<HTMLElement>(null);
   useDialogFocus(panelRef);
+
+  useEffect(() => {
+    setServerUrlDraft(settings.serverUrl);
+  }, [settings.serverUrl]);
+
+  const serverUrlValid = normalizeLocalUrl(serverUrlDraft) !== null;
+  const corsHint =
+    settings.backend === 'lmstudio'
+      ? "Enable CORS in LM Studio's server settings (default port 1234)."
+      : settings.backend === 'ollama'
+        ? 'Allow CORS in Ollama by setting OLLAMA_ORIGINS=* (default port 11434).'
+        : 'Make sure your local server is running with CORS enabled (default port 8080).';
+
+  function chooseBackend(backend: Settings['backend']) {
+    const serverUrl = defaultServerUrl(backend);
+    setServerUrlDraft(serverUrl);
+    set({ backend, serverUrl, selectedModel: '' });
+  }
+
+  function changeServerUrl(raw: string) {
+    setServerUrlDraft(raw);
+    const normalized = normalizeLocalUrl(raw);
+    if (normalized) set({ serverUrl: normalized });
+  }
 
   async function restore(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -337,6 +364,43 @@ export default function PreferencesPanel({ settings, onChange, onClose, chatCoun
                   <span className="hint">Uses the loaded model for a few seconds after the first reply</span>
                 </span>
               </label>
+
+              <hr />
+              <h3 className="settings-section">Local server</h3>
+
+              <div className="field">
+                <span className="field-label">Backend</span>
+                <Segmented
+                  value={settings.backend}
+                  onChange={chooseBackend}
+                  disabled={busy}
+                  options={[
+                    ['lmstudio', 'LM Studio'],
+                    ['ollama', 'Ollama'],
+                    ['openai', 'OpenAI-compatible'],
+                  ]}
+                />
+              </div>
+
+              <div className="field">
+                <label className="field-label" htmlFor="server-url-input">
+                  Server URL
+                </label>
+                <input
+                  id="server-url-input"
+                  type="text"
+                  inputMode="url"
+                  value={serverUrlDraft}
+                  placeholder={defaultServerUrl(settings.backend)}
+                  onChange={(e) => changeServerUrl(e.target.value)}
+                  aria-invalid={!serverUrlValid}
+                  disabled={busy}
+                />
+                {!serverUrlValid && (
+                  <span className="hint">Only local URLs are allowed: http://localhost:&lt;port&gt; or http://127.0.0.1:&lt;port&gt;.</span>
+                )}
+                <span className="hint">{corsHint}</span>
+              </div>
 
               <hr />
               <h3 className="settings-section">Your data</h3>

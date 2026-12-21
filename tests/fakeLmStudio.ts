@@ -26,9 +26,16 @@ export type FakeServer = {
   goOffline(): void;
 };
 
+export type FakeServerOptions = {
+  /** Model ids served by GET /v1/models (OpenAI-compatible servers). */
+  openAiModels?: string[];
+  /** Models served by GET /api/tags (Ollama). */
+  ollamaModels?: { name: string; size?: number }[];
+};
+
 const encoder = new TextEncoder();
 
-export function installFakeServer(): FakeServer {
+export function installFakeServer(options: FakeServerOptions = {}): FakeServer {
   const server: FakeServer = {
     replies: [],
     urls: [],
@@ -38,6 +45,8 @@ export function installFakeServer(): FakeServer {
   };
   let offline = false;
   let max = 0;
+  const openAiModels = options.openAiModels ?? ['test-model'];
+  const ollamaModels = options.ollamaModels ?? [{ name: 'test-model', size: 4e9 }];
 
   vi.stubGlobal(
     'fetch',
@@ -48,6 +57,22 @@ export function installFakeServer(): FakeServer {
 
       if (url.endsWith('/api/v0/models')) {
         return Response.json({ data: [{ id: 'test-model', state: 'loaded', type: 'llm' }] });
+      }
+
+      if (url.endsWith('/v1/models')) {
+        return Response.json({ data: openAiModels.map((id) => ({ id, object: 'model' })) });
+      }
+
+      if (url.endsWith('/api/tags')) {
+        return Response.json({ models: ollamaModels.map((m) => ({ name: m.name, model: m.name, size: m.size ?? 0 })) });
+      }
+
+      if (url.endsWith('/api/show')) {
+        return Response.json({ model_info: { 'llama.context_length': 8192 }, capabilities: ['completion'] });
+      }
+
+      if (url.endsWith('/api/generate')) {
+        return Response.json({ done: true });
       }
 
       if (url.endsWith('/v1/chat/completions')) {

@@ -23,15 +23,15 @@ export type ChatOptions = {
 };
 
 export class ServerUnreachableError extends Error {
-  constructor() {
-    super("Can't reach LM Studio. Start its server on port 1234 and enable CORS.");
+  constructor(message = "Can't reach LM Studio. Start its server on port 1234 and enable CORS.") {
+    super(message);
   }
 }
 
-async function getJson(path: string): Promise<any | null> {
+async function getJson(path: string, baseUrl = LMSTUDIO_URL): Promise<any | null> {
   let res: Response;
   try {
-    res = await fetch(LMSTUDIO_URL + path);
+    res = await fetch(baseUrl + path);
   } catch {
     // fetch only throws when the server isn't there (or CORS blocked it).
     throw new ServerUnreachableError();
@@ -43,16 +43,16 @@ async function getJson(path: string): Promise<any | null> {
  * Returns the id of the chat model currently loaded in LM Studio, or null if none is loaded.
  * Different LM Studio versions describe models differently, so a few shapes are checked.
  */
-export async function getLoadedModel(): Promise<string | null> {
+export async function getLoadedModel(baseUrl = LMSTUDIO_URL): Promise<string | null> {
   // LM Studio REST API (v0): each model has a `state` of "loaded" or "not-loaded".
-  const v0 = await getJson('/api/v0/models');
+  const v0 = await getJson('/api/v0/models', baseUrl);
   if (Array.isArray(v0?.data)) {
     const m = v0.data.find((m: any) => m.state === 'loaded' && m.type !== 'embeddings');
     return m?.id ?? null;
   }
 
   // Newer LM Studio REST API (v1): models list their loaded instances.
-  const v1 = await getJson('/api/v1/models');
+  const v1 = await getJson('/api/v1/models', baseUrl);
   if (Array.isArray(v1?.models)) {
     const m = v1.models.find(
       (m: any) => m.type !== 'embedding' && m.type !== 'embeddings' && m.loaded_instances?.length > 0,
@@ -86,6 +86,8 @@ export async function* streamChat(
   options: ChatOptions,
   signal: AbortSignal,
   stats?: { tokens: number }, // if given, counts the tokens that arrive (one per piece, or LM Studio's own count)
+  baseUrl = LMSTUDIO_URL,
+  serverName = 'LM Studio',
 ): AsyncGenerator<string> {
   // Only role and content (with any images) go to the model, with the system prompt (if any) first.
   const sent: { role: Role; content: SentContent }[] = messages.map((m) => ({ role: m.role, content: sentContent(m, images) }));
@@ -93,7 +95,7 @@ export async function* streamChat(
 
   let res: Response;
   try {
-    res = await fetch(`${LMSTUDIO_URL}/v1/chat/completions`, {
+    res = await fetch(`${baseUrl}/v1/chat/completions`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -112,7 +114,7 @@ export async function* streamChat(
 
   if (!res.ok || !res.body) {
     const text = await res.text().catch(() => '');
-    let message = `LM Studio returned an error (${res.status}).`;
+    let message = `${serverName} returned an error (${res.status}).`;
     try {
       const err = JSON.parse(text).error;
       if (err) message = typeof err === 'string' ? err : err.message ?? message;
@@ -177,11 +179,16 @@ export async function* streamChat(
  * Asks the loaded model for a short name for a chat, from its first message and reply.
  * Returns null if it couldn't (no answer, an error, or it took too long).
  */
-export async function generateTitle(model: string, userText: string, replyText: string): Promise<string | null> {
+export async function generateTitle(
+  model: string,
+  userText: string,
+  replyText: string,
+  baseUrl = LMSTUDIO_URL,
+): Promise<string | null> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 60000);
   try {
-    const res = await fetch(`${LMSTUDIO_URL}/v1/chat/completions`, {
+    const res = await fetch(`${baseUrl}/v1/chat/completions`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       signal: controller.signal,

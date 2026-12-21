@@ -1,6 +1,16 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { generateTitle, getLoadedModel, streamChat, ServerUnreachableError, type ChatMessage } from './api';
-import { ensureNothingLoaded, listLoaded, swapModel, tokenCounter, type ModelOption } from './lmstudio';
+import { generateTitle, streamChat, ServerUnreachableError, type ChatMessage } from './api';
+import { ensureNothingLoaded, swapModel, type ModelOption } from './lmstudio';
+import {
+  checkServer,
+  ejectFailureMessage,
+  ejectRemoteModel,
+  getModelInfo,
+  makeTokenCounter,
+  noModelMessage,
+  offlineMessage,
+  statusText,
+} from './backend';
 import ModelPicker from './ModelPicker';
 import ContextDial from './ContextDial';
 import SettingsPanel from './SettingsPanel';
@@ -48,12 +58,6 @@ import {
 } from './storage';
 
 type Status = 'checking' | 'ready' | 'no-model' | 'offline';
-
-const STATUS_TEXT: Record<Exclude<Status, 'ready'>, string> = {
-  checking: 'Connecting to LM Studio…',
-  'no-model': 'No model loaded in LM Studio',
-  offline: "Can't reach LM Studio",
-};
 
 /** A short line shown above the input box on an empty chat. */
 function pickGreeting(): string {
@@ -175,6 +179,7 @@ export default function App() {
   const [leavingItem, setLeavingItem] = useState<{ id: string; text: string; images: string[]; index: number } | null>(null); // a removed row, shrinking away
   const [queuePaused, setQueuePaused] = useState(false); // after Stop or an error, the queue waits for you
   const pendingName = useRef<{ modelId: string; chatId: string; userText: string; replyText: string } | null>(null); // a chat name still to be asked for
+  const refreshSeq = useRef(0); // bumps on each model check, so an older answer can't overwrite a newer one
 
   const [contextSize, setContextSize] = useState(0); // how many tokens the loaded model can hold (0 = unknown)
   const [contextUsed, setContextUsed] = useState(0); // how many this chat uses
@@ -282,7 +287,7 @@ export default function App() {
     applyFonts(settings.textFont, settings.codeFont);
   }, [settings.textFont, settings.codeFont]);
 
-  // The context dial: the loaded model's context length (and whether it can see images)...
+  // Get the active model's context length (and whether it can see images) from the configured backend...
   useEffect(() => {
     if (status !== 'ready' || !model) {
       setContextSize(0);
@@ -290,12 +295,11 @@ export default function App() {
       return;
     }
     let cancelled = false;
-    listLoaded()
-      .then((loaded) => {
+    getModelInfo(settings.backend, settings.serverUrl, model)
+      .then((info) => {
         if (cancelled) return;
-        const m = loaded.find((m) => m.identifier === model);
-        setContextSize(m?.contextLength ?? 0);
-        setVision(!!m?.vision);
+        setContextSize(info.contextLength);
+        setVision(info.vision);
       })
       .catch(() => {
         if (cancelled) return;
@@ -305,7 +309,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [model, status, modelsVersion]);
+  }, [model, status, modelsVersion, settings.backend, settings.serverUrl]);
 
   // ...and how much of it this chat uses. Counted by the model's own tokenizer, once a reply has finished
   // (and not while a model is being loaded or ejected, when `model` still names the one on its way out).
@@ -314,7 +318,7 @@ export default function App() {
     if (!settings.showContext || !model || !contextSize || generating || swapping) return;
     let cancelled = false;
     const timer = setTimeout(async () => {
-      const count = (counters.current[model] ??= tokenCounter(model));
+      const count = (counters.current[model] ??= makeTokenCounter(settings.backend, settings.serverUrl, model));
       try {
         // A model that can't see images is sent only the text, so their cost doesn't count then.
         const used = await conversationTokens(tidyForModel(vision ? messages : withoutImages(messages)), settings.systemPrompt, count);
@@ -327,7 +331,7 @@ export default function App() {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [messages, settings.systemPrompt, settings.showContext, model, contextSize, generating, vision, swapping]);
+  }, [messages, settings.systemPrompt, settings.showContext, settings.backend, settings.serverUrl, model, contextSize, generating, vision, swapping]);
 
   // Incognito gets its own colours (see the end of styles.css), so the whole page, not just .app, changes.
   useEffect(() => {
@@ -354,20 +358,21 @@ export default function App() {
     });
   }
 
-  // Ask LM Studio which model is loaded. Called on start, on window focus, and before each reply.
+  // Ask the configured server which model is active. Called on start, on window focus, and before each reply.
   const refreshModel = useCallback(async (): Promise<{ id: string | null; status: Status }> => {
-    let id: string | null = null;
-    let next: Status;
-    try {
-      id = await getLoadedModel();
-      next = id ? 'ready' : 'no-model';
-    } catch {
-      next = 'offline';
+    const seq = ++refreshSeq.current;
+    const result = await checkServer(settings.backend, settings.serverUrl, settings.selectedModel);
+    if (seq === refreshSeq.current) {
+      setModel(result.id);
+      setStatus(result.status);
     }
-    setModel(id);
-    setStatus(next);
-    return { id, status: next };
-  }, []);
+    return result;
+  }, [settings.backend, settings.serverUrl, settings.selectedModel]);
+
+  // Switching backend or server URL invalidates anything counted for the old server.
+  useEffect(() => {
+    counters.current = {};
+  }, [settings.backend, settings.serverUrl]);
 
   useEffect(() => {
     refreshModel();
@@ -444,7 +449,7 @@ export default function App() {
     const [{ status: now }] = await Promise.all([refreshModel(), new Promise((resolve) => setTimeout(resolve, 400))]);
     setRetrying(false);
     if (now === 'offline') {
-      setError("Still can't reach LM Studio. Make sure its server is running on port 1234 with CORS enabled.");
+      setError(offlineMessage(settings.backend, settings.serverUrl));
       return;
     }
     setError(null);
@@ -468,11 +473,7 @@ export default function App() {
 
     const { id: currentModel, status: current } = await refreshModel();
     if (!currentModel) {
-      setError(
-        current === 'offline'
-          ? "Can't reach LM Studio. Make sure its server is running on port 1234 with CORS enabled."
-          : 'No model is loaded in LM Studio. Load one there, then try again.',
-      );
+      setError(current === 'offline' ? offlineMessage(settings.backend, settings.serverUrl) : noModelMessage(settings.backend));
       busy.current = false;
       // Like any error, this pauses the queue. (A message queued meanwhile would otherwise wait for good,
       // as nothing else would tell the queue to try again.) Only Resume starts it again.
@@ -567,14 +568,14 @@ export default function App() {
 
     /** If the chat is too long for the model's context, leaves out older messages (only in what is sent). */
     const fit = async (): Promise<{ messages: ChatMessage[]; trimmed: boolean } | null> => {
-      const loaded = (await listLoaded()).find((m) => m.identifier === currentModel);
-      if (!loaded) return null;
+      const info = await getModelInfo(settings.backend, settings.serverUrl, currentModel);
       // A model that can't see images gets only the text of earlier messages (the chat keeps its images).
-      if (!loaded.vision && history[history.length - 1].images?.length) throw new NoVisionError();
-      const shown = loaded.vision ? history : withoutImages(history);
-      const count = (counters.current[currentModel] ??= tokenCounter(currentModel));
+      if (!info.vision && history[history.length - 1].images?.length) throw new NoVisionError();
+      const shown = info.vision ? history : withoutImages(history);
+      if (!info.contextLength) return { messages: tidyForModel(shown), trimmed: false }; // unknown context: send everything and let the server cope
+      const count = (counters.current[currentModel] ??= makeTokenCounter(settings.backend, settings.serverUrl, currentModel));
       const system = settings.systemPrompt.trim() ? (await count(settings.systemPrompt)) + 8 : 0;
-      const budget = loaded.contextLength - (settings.maxTokens ?? 1024) - system - 32;
+      const budget = info.contextLength - (settings.maxTokens ?? 1024) - system - 32;
       return fitToContext(tidyForModel(shown), budget, settings.overflow, count);
     };
 
@@ -600,7 +601,18 @@ export default function App() {
         "Couldn't read this chat's images from the browser's storage.",
         controller.signal,
       );
-      for await (const piece of streamChat(currentModel, sent, images, options, controller.signal, stats)) {
+      const serverName =
+        settings.backend === 'lmstudio' ? 'LM Studio' : settings.backend === 'ollama' ? 'Ollama' : 'The local server';
+      for await (const piece of streamChat(
+        currentModel,
+        sent,
+        images,
+        options,
+        controller.signal,
+        stats,
+        settings.serverUrl,
+        serverName,
+      )) {
         lastAt = Date.now();
         if (!startedAt) startedAt = lastAt;
         reply += piece;
@@ -608,8 +620,12 @@ export default function App() {
       }
     } catch (e) {
       if (!controller.signal.aborted) {
-        if (e instanceof ServerUnreachableError) setStatus('offline');
-        setError(e instanceof Error ? e.message : String(e));
+        if (e instanceof ServerUnreachableError) {
+          setStatus('offline');
+          setError(offlineMessage(settings.backend, settings.serverUrl));
+        } else {
+          setError(e instanceof Error ? e.message : String(e));
+        }
         failed = true;
       }
     } finally {
@@ -644,7 +660,7 @@ export default function App() {
 
   /** Asks the model for a short name and applies it, unless the chat has been renamed in the meantime. */
   async function nameChat(modelId: string, chatId: string, userText: string, replyText: string) {
-    const title = await generateTitle(modelId, userText, replyText);
+    const title = await generateTitle(modelId, userText, replyText, settings.serverUrl);
     if (!title) return;
     const placeholder = titleFrom(userText);
     setChats((prev) => prev.map((c) => (c.id === chatId && c.title === placeholder ? { ...c, title } : c)));
@@ -875,6 +891,7 @@ export default function App() {
           if (!stopped) setLoading({ name, progress }); // late updates after a cancel or failure are ignored
         },
         controller.signal,
+        settings.serverUrl,
       );
       load.catch(() => {});
       const cancelled = new Promise<never>((_, reject) =>
@@ -889,7 +906,7 @@ export default function App() {
       if (!loaded) {
         // A cancelled or failed load must not leave a half-loaded model behind: wait until none is left.
         setLoading({ name, progress: 0, stopping: true });
-        if (!(await ensureNothingLoaded())) {
+        if (!(await ensureNothingLoaded(45000, settings.serverUrl))) {
           setError("Couldn't confirm that LM Studio finished stopping the load. Check LM Studio before loading again.");
         }
       }
@@ -907,20 +924,30 @@ export default function App() {
     }
   }
 
-  /** Unloads the model and waits until LM Studio confirms nothing is left loaded. */
-  async function ejectModel(name: string) {
+  /** Unloads the active model (on LM Studio, until nothing is left loaded). */
+  async function ejectModel(name: string, id: string) {
     if (busy.current || loadingRef.current) return;
     loadingRef.current = true;
     setLoading({ name, progress: 0, stopping: true, message: `Ejecting ${name}…` });
     setError(null);
     try {
-      if (!(await ensureNothingLoaded())) setError("Couldn't confirm that LM Studio finished unloading. Check LM Studio.");
+      if (!(await ejectRemoteModel(settings.backend, settings.serverUrl, id))) {
+        setError(ejectFailureMessage(settings.backend, settings.serverUrl));
+      }
     } finally {
       await refreshModel();
       loadingRef.current = false;
       setLoading(null);
       setModelsVersion((v) => v + 1);
     }
+  }
+
+  /** Picks a model on Ollama / an OpenAI-compatible server immediately. */
+  function chooseModel(id: string) {
+    setSettings((s) => ({ ...s, selectedModel: id }));
+    setModel(id);
+    setStatus('ready');
+    setModelsVersion((v) => v + 1);
   }
 
   /** Loads a model with what was chosen in the picker, and remembers it for next time. */
@@ -1387,12 +1414,15 @@ export default function App() {
           )}
           <ModelPicker
             dot={status}
-            label={status === 'ready' ? (model ?? '') : STATUS_TEXT[status]}
+            label={status === 'ready' ? (model ?? '') : statusText(settings.backend, status)}
             mono={status === 'ready'}
             loading={loading}
             disabled={generating}
+            backend={settings.backend}
+            serverUrl={settings.serverUrl}
             modelSettings={settings.models}
             onSelect={pickModel}
+            onChooseModel={chooseModel}
             currentId={status === 'ready' ? model : null}
             onCancel={() => loadAbort.current?.abort()}
             onEject={ejectModel}
@@ -1575,6 +1605,7 @@ export default function App() {
       {settingsOpen && (
         <SettingsPanel
           settings={settings}
+          backend={settings.backend}
           onChange={setSettings}
           onClose={() => setSettingsOpen(false)}
           onReload={switchModel}

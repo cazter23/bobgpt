@@ -2,19 +2,26 @@
 // Chat messages themselves still go through the OpenAI-compatible endpoint in api.ts.
 import { LMStudioClient, type LLM } from '@lmstudio/sdk';
 
+const DEFAULT_URL = 'http://127.0.0.1:1234';
 let client: LMStudioClient | null = null;
+let clientUrl: string | null = null;
 
-function getClient(): LMStudioClient {
-  client ??= new LMStudioClient({ baseUrl: 'ws://127.0.0.1:1234' });
+function getClient(baseUrl: string): LMStudioClient {
+  const wsUrl = baseUrl.replace(/^http:\/\//, 'ws://').replace(/\/+$/, '');
+  if (!client || clientUrl !== wsUrl) {
+    client = new LMStudioClient({ baseUrl: wsUrl });
+    clientUrl = wsUrl;
+  }
   return client;
 }
 
 /** Runs an SDK call; if it fails, the next call starts with a fresh connection. */
-async function sdk<T>(run: (c: LMStudioClient) => Promise<T>): Promise<T> {
+async function sdk<T>(run: (c: LMStudioClient) => Promise<T>, baseUrl = DEFAULT_URL): Promise<T> {
   try {
-    return await run(getClient());
+    return await run(getClient(baseUrl));
   } catch (e) {
     client = null;
+    clientUrl = null;
     throw e;
   }
 }
@@ -81,7 +88,7 @@ function buildLoadConfig(options: LoadOptions) {
 }
 
 /** Downloaded chat models (embedding models are not included). */
-export function listChatModels(): Promise<ModelOption[]> {
+export function listChatModels(baseUrl = DEFAULT_URL): Promise<ModelOption[]> {
   return sdk(async (c) => {
     const models = await c.system.listDownloadedModels('llm');
     return models.map((m) => ({
@@ -90,10 +97,10 @@ export function listChatModels(): Promise<ModelOption[]> {
       sizeBytes: m.sizeBytes,
       maxContext: m.maxContextLength,
     }));
-  });
+  }, baseUrl);
 }
 
-export function listLoaded(): Promise<LoadedModel[]> {
+export function listLoaded(baseUrl = DEFAULT_URL): Promise<LoadedModel[]> {
   return sdk(async (c) => {
     const loaded = await c.llm.listLoaded();
     return Promise.all(
@@ -104,7 +111,7 @@ export function listLoaded(): Promise<LoadedModel[]> {
         vision: m.vision,
       })),
     );
-  });
+  }, baseUrl);
 }
 
 /** Unloads whatever is loaded, then loads `key`. `onProgress` gets 0 to 1. Aborting `signal` stops the load. */
@@ -113,15 +120,16 @@ export function swapModel(
   options: LoadOptions,
   onProgress: (progress: number) => void,
   signal?: AbortSignal,
+  baseUrl = DEFAULT_URL,
 ): Promise<void> {
   return sdk(async (c) => {
     for (const model of await c.llm.listLoaded()) await model.unload();
     await c.llm.load(key, { config: buildLoadConfig(options), onProgress, signal });
-  });
+  }, baseUrl);
 }
 
 /** Asks LM Studio how much memory the model would need with these load settings, and whether it fits. */
-export async function estimateModelMemory(key: string, options: LoadOptions): Promise<MemoryEstimate | null> {
+export async function estimateModelMemory(key: string, options: LoadOptions, baseUrl = DEFAULT_URL): Promise<MemoryEstimate | null> {
   try {
     return await sdk(async (c) => {
       const res = await c.llm.estimateResourcesUsage(key, buildLoadConfig(options));
@@ -132,7 +140,7 @@ export async function estimateModelMemory(key: string, options: LoadOptions): Pr
         passesGuardrails: res.passesGuardrails,
         confidence: res.memory.confidence,
       };
-    });
+    }, baseUrl);
   } catch {
     return null; // older LM Studio or disconnected: skip the estimate silently
   }
@@ -145,11 +153,11 @@ const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
  * LM Studio takes a few seconds to wind a cancelled load down, so this keeps unloading whatever
  * it still lists until the list is empty. Returns false if that didn't happen in time.
  */
-export async function ensureNothingLoaded(timeoutMs = 45000): Promise<boolean> {
+export async function ensureNothingLoaded(timeoutMs = 45000, baseUrl = DEFAULT_URL): Promise<boolean> {
   const end = Date.now() + timeoutMs;
   while (Date.now() < end) {
     try {
-      const loaded = await sdk((c) => c.llm.listLoaded());
+      const loaded = await sdk((c) => c.llm.listLoaded(), baseUrl);
       if (loaded.length === 0) return true;
       // An unload can hang on a model that is mid-wind-down, so don't wait on one for long.
       await Promise.all(loaded.map((m) => Promise.race([m.unload().catch(() => {}), pause(5000)])));
@@ -170,13 +178,13 @@ export async function ensureNothingLoaded(timeoutMs = 45000): Promise<boolean> {
  * load a second model (for example while another one is being switched to). It counts with the handle of
  * the model that is loaded right now; once that model is unloaded the handle just fails.
  */
-export function tokenCounter(identifier: string): (text: string) => Promise<number> {
+export function tokenCounter(identifier: string, baseUrl = DEFAULT_URL): (text: string) => Promise<number> {
   const cache = new Map<string, number>();
   let handle: Promise<LLM | undefined> | null = null; // shared by counts made at the same time
   return async (text) => {
     const known = cache.get(text);
     if (known !== undefined) return known;
-    handle ??= sdk(async (c) => (await c.llm.listLoaded()).find((m) => m.identifier === identifier));
+    handle ??= sdk(async (c) => (await c.llm.listLoaded()).find((m) => m.identifier === identifier), baseUrl);
     try {
       const model = await handle;
       if (model) {

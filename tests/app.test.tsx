@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../src/App';
 import * as lmstudio from '../src/lmstudio';
-import { installFakeServer, type FakeServer } from './fakeLmStudio';
+import { installFakeServer, type FakeServer, type FakeServerOptions } from './fakeLmStudio';
 import { bot, chat, user as userMsg } from './helpers';
 
 // The SDK (a WebSocket to LM Studio) is replaced. What `listLoaded` reports can be changed per test.
@@ -32,10 +32,10 @@ beforeEach(() => {
   sdk.loaded = { identifier: 'test-model', key: 'test-model', contextLength: 8192, vision: false };
 });
 
-function start({ settings = {}, chats = [] as unknown[] } = {}) {
+function start({ settings = {}, chats = [] as unknown[], serverOptions }: { settings?: Record<string, unknown>; chats?: unknown[]; serverOptions?: FakeServerOptions } = {}) {
   localStorage.setItem('homegpt-settings', JSON.stringify({ autoTitle: false, ...settings }));
   if (chats.length) localStorage.setItem('homegpt-chats', JSON.stringify(chats));
-  server = installFakeServer();
+  server = installFakeServer(serverOptions);
   typist = userEvent.setup();
   return render(<App />);
 }
@@ -421,6 +421,27 @@ describe('preferences', () => {
     expect(reset.disabled).toBe(true);
     expect(document.documentElement.getAttribute('data-style')).toBe('default');
     expect(document.documentElement.getAttribute('data-spacing')).toBe('normal');
+  });
+
+  it('disables the Backend selector and Server URL while a reply is being written', async () => {
+    start();
+    await screen.findByRole('button', { name: /test-model/i });
+    await send('hello');
+    await requestArrives(1);
+
+    await typist.click(button('Preferences'));
+    await typist.click(await screen.findByRole('tab', { name: 'General' }));
+    const backendField = screen.getByText('Backend').closest('.field') as HTMLElement;
+    const backendButtons = within(backendField).getAllByRole('button') as HTMLButtonElement[];
+    const urlInput = screen.getByLabelText('Server URL') as HTMLInputElement;
+    expect(backendButtons.length).toBeGreaterThan(0);
+    expect(backendButtons.every((b) => b.disabled)).toBe(true);
+    expect(urlInput.disabled).toBe(true);
+
+    server.replies[0].say('done');
+    server.replies[0].finish();
+    await waitFor(() => expect(backendButtons.every((b) => !b.disabled)).toBe(true));
+    expect(urlInput.disabled).toBe(false);
   });
 });
 
@@ -977,10 +998,10 @@ describe('looking at other chats while a reply is being written', () => {
 });
 
 describe('loading a model', () => {
-  const pick = async () => {
+  const pick = async (settings: Record<string, unknown> = {}) => {
     vi.mocked(lmstudio.listChatModels).mockResolvedValue([{ key: 'other', name: 'Other model', sizeBytes: 4e9, maxContext: 8192 }]);
     vi.mocked(lmstudio.swapModel).mockClear();
-    start();
+    start({ settings });
     await typist.click(await screen.findByTitle('Change model'));
     await typist.click(await screen.findByRole('option', { name: /Other model/ }));
   };
@@ -1001,6 +1022,13 @@ describe('loading a model', () => {
     await waitFor(() => expect(lmstudio.swapModel).toHaveBeenCalled());
     expect(vi.mocked(lmstudio.swapModel).mock.calls[0][1].keepInMemory).toBe(true);
     expect(JSON.parse(localStorage.getItem('homegpt-settings')!).models.other.keepInMemory).toBe(true);
+  });
+
+  it('estimates memory against the configured server URL', async () => {
+    vi.mocked(lmstudio.estimateModelMemory).mockClear();
+    await pick({ serverUrl: 'http://127.0.0.1:4321' });
+    await waitFor(() => expect(lmstudio.estimateModelMemory).toHaveBeenCalled());
+    expect(vi.mocked(lmstudio.estimateModelMemory).mock.calls[0][2]).toBe('http://127.0.0.1:4321');
   });
 
   it('shows a context length slider and warns when LM Studio estimates it will not fit in memory', async () => {
@@ -1054,6 +1082,82 @@ describe('loading a model', () => {
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toMatch(/May not fit in memory/i);
     vi.mocked(lmstudio.estimateModelMemory).mockResolvedValue(null);
+  });
+});
+
+describe('other local AI servers', () => {
+  const savedSettings = () => JSON.parse(localStorage.getItem('homegpt-settings')!);
+  const backendField = async () => {
+    await typist.click(button('Preferences'));
+    await typist.click(await screen.findByRole('tab', { name: 'General' }));
+    return screen.getByText('Backend').closest('.field') as HTMLElement;
+  };
+
+  it('switches to OpenAI-compatible in Preferences, lets the user pick from /v1/models, and chats', async () => {
+    start({ serverOptions: { openAiModels: ['first-model', 'second-model'] } });
+    await screen.findByRole('button', { name: /test-model/i });
+
+    const field = await backendField();
+    await typist.click(within(field).getByRole('button', { name: 'OpenAI-compatible' }));
+    const urlInput = screen.getByLabelText('Server URL') as HTMLInputElement;
+    expect(urlInput.value).toBe('http://127.0.0.1:8080');
+    await waitFor(() => {
+      expect(savedSettings()).toMatchObject({
+        backend: 'openai',
+        serverUrl: 'http://127.0.0.1:8080',
+        selectedModel: '',
+      });
+    });
+
+    await typist.click(button('Close preferences'));
+    await waitFor(() => expect(screen.getByTitle('Change model').textContent).toContain('first-model'));
+    await typist.click(screen.getByTitle('Change model'));
+    await typist.click(await screen.findByRole('option', { name: /second-model/ }));
+    await waitFor(() => expect(savedSettings().selectedModel).toBe('second-model'));
+    expect(screen.getByTitle('Change model').textContent).toContain('second-model');
+
+    await send('hello local');
+    await requestArrives(1);
+    expect(server.replies[0].body.model).toBe('second-model');
+    expect(server.replies[0].body.messages.at(-1)).toEqual({ role: 'user', content: 'hello local' });
+    server.replies[0].say('hi from local');
+    server.replies[0].finish();
+    expect(await screen.findByText('hi from local')).toBeTruthy();
+  });
+
+  it('switches to Ollama with its default URL, hints at OLLAMA_ORIGINS, and hides LM Studio model controls', async () => {
+    start({ serverOptions: { ollamaModels: [{ name: 'llama3:latest', size: 4e9 }] } });
+    await screen.findByRole('button', { name: /test-model/i });
+
+    const field = await backendField();
+    await typist.click(within(field).getByRole('button', { name: 'Ollama' }));
+    expect((screen.getByLabelText('Server URL') as HTMLInputElement).value).toBe('http://127.0.0.1:11434');
+    expect(screen.getByText(/OLLAMA_ORIGINS=\*/)).toBeTruthy();
+    await waitFor(() => {
+      expect(savedSettings()).toMatchObject({
+        backend: 'ollama',
+        serverUrl: 'http://127.0.0.1:11434',
+        selectedModel: '',
+      });
+    });
+
+    await typist.click(button('Close preferences'));
+    await waitFor(() => expect(screen.getByTitle('Change model').textContent).toContain('llama3:latest'));
+    await typist.click(button('Model settings'));
+    expect(await screen.findByText(/managed by Ollama/)).toBeTruthy();
+    expect(screen.queryByLabelText('Context length slider')).toBeNull();
+    expect(screen.queryByText(/GPU offload/)).toBeNull();
+  });
+
+  it('rejects non-local server URLs without saving them', async () => {
+    start();
+    await typist.click(button('Preferences'));
+    await typist.click(await screen.findByRole('tab', { name: 'General' }));
+    const input = screen.getByLabelText('Server URL') as HTMLInputElement;
+    await typist.clear(input);
+    await typist.type(input, 'http://192.168.1.5:8080');
+    expect(screen.getByText(/Only local URLs are allowed/)).toBeTruthy();
+    await waitFor(() => expect(savedSettings().serverUrl).toBe('http://127.0.0.1:1234'));
   });
 });
 
