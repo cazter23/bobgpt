@@ -161,6 +161,47 @@ function applyColour(colour: Colour, custom: string, isDark: boolean) {
     `html:root[data-incognito][data-theme] { ${incognito} }`;
 }
 
+function hslToHex(h: number, sPct: number, lPct: number): string {
+  const s = sPct / 100;
+  const l = lPct / 100;
+  const a = s * Math.min(l, 1 - l);
+  const channel = (n: number) => {
+    const k = (n + h / 30) % 12;
+    const val = l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1));
+    return Math.round(255 * val)
+      .toString(16)
+      .padStart(2, '0');
+  };
+  return `#${channel(0)}${channel(8)}${channel(4)}`;
+}
+
+/** Keeps the PWA window titlebar colour in sync with the active theme, colour, and incognito state. */
+function updateThemeColor(colour: Colour, custom: string, isDark: boolean, incognito: boolean) {
+  const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+  if (!meta) return;
+  if (colour === 'default' && !incognito) {
+    meta.content = isDark ? '#181432' : '#f7f5ff';
+    return;
+  }
+  const p = colour === 'default' ? { h1: 252, h2: 215, h3: 252, sat: 1 } : paletteFor(colour, custom);
+  const s = (v: number) => Math.round(v * p.sat);
+  let hex: string;
+  if (incognito) {
+    hex = isDark
+      ? p.flat
+        ? hslToHex(255, 18, 5)
+        : hslToHex(p.h1, s(34), 5.5)
+      : p.flat
+        ? hslToHex(255, 12, 91)
+        : hslToHex(p.h1, s(22), 91);
+  } else if (p.flat) {
+    hex = isDark ? hslToHex(255, 18, 8) : hslToHex(255, 25, 99);
+  } else {
+    hex = isDark ? hslToHex(p.h1, s(32), 10.5) : hslToHex(p.h1, s(70), 98);
+  }
+  meta.content = hex;
+}
+
 export function applyAppearance(
   theme: Theme,
   textSize: TextSize,
@@ -168,14 +209,17 @@ export function applyAppearance(
   custom: string,
   lineSpacing: LineSpacing = 'normal',
   style: Style = 'default',
+  incognito = false,
 ) {
   const root = document.documentElement;
   const isDark = theme === 'dark' || (theme === 'system' && dark().matches);
+  const safeColour = COLOURS.includes(colour) ? colour : 'default';
   root.setAttribute('data-theme', isDark ? 'dark' : 'light');
   root.setAttribute('data-size', textSize);
   root.setAttribute('data-spacing', lineSpacing);
   root.setAttribute('data-style', STYLES.includes(style) ? style : 'default');
-  applyColour(COLOURS.includes(colour) ? colour : 'default', custom, isDark);
+  applyColour(safeColour, custom, isDark);
+  updateThemeColor(safeColour, custom, isDark, incognito);
 }
 
 /** When the theme is "system", re-apply whenever the computer switches between light and dark. */

@@ -75,7 +75,7 @@ describe('streamChat: the request', () => {
   it('sends only role and content, with the system prompt first', async () => {
     const calls = fakeFetch(() => streamResponse([sse([])]));
     await collect(stream([user('hi'), bot('hello', { thinking: 'secret', trimmed: true }), user('again')], { ...options, systemPrompt: 'Be brief.' }));
-    expect(calls[0].url).toBe('http://localhost:1234/v1/chat/completions');
+    expect(calls[0].url).toBe('http://127.0.0.1:1234/v1/chat/completions');
     expect(calls[0].body.messages).toEqual([
       { role: 'system', content: 'Be brief.' },
       { role: 'user', content: 'hi' },

@@ -21,18 +21,20 @@ type Props = {
   onChange: (settings: Settings) => void;
   onClose: () => void;
   onReload: (key: string, name: string, options: ModelLoadSettings) => void;
+  currentId: string | null; // the loaded model shown in the top bar
   busy: boolean; // a model is loading or a reply is being written
   version: number; // goes up after each model load, so the panel re-reads what's loaded
 };
 
 type Current = { model: ModelOption; loaded: LoadedModel };
 
-/** The settings panel that slides in from the right. */
+/** The model & chat settings panel that slides in from the right. */
 export default function SettingsPanel({
   settings,
   onChange,
   onClose,
   onReload,
+  currentId,
   busy,
   version,
 }: Props) {
@@ -55,15 +57,15 @@ export default function SettingsPanel({
     Promise.all([listChatModels(), listLoaded()])
       .then(([models, loaded]) => {
         if (cancelled) return;
-        const first = loaded[0];
-        const model = first && models.find((m) => m.key === first.key);
-        setCurrent(first && model ? { model, loaded: first } : null);
+        const active = (currentId ? loaded.find((l) => l.identifier === currentId) : undefined) ?? loaded[0];
+        const model = active && models.find((m) => m.key === active.key);
+        setCurrent(active && model ? { model, loaded: active } : null);
       })
       .catch(() => !cancelled && setCurrent(null));
     return () => {
       cancelled = true;
     };
-  }, [version]);
+  }, [version, currentId]);
 
   const set = (patch: Partial<Settings>) => onChange({ ...settings, ...patch });
   const setModel = (key: string, patch: Partial<ModelLoadSettings>) =>
@@ -115,12 +117,12 @@ export default function SettingsPanel({
         className="settings-panel"
         role="dialog"
         aria-modal="true"
-        aria-label="Settings"
+        aria-label="Model settings"
         onMouseDown={(e) => e.stopPropagation()}
       >
         <header className="settings-header">
-          <h2>Settings</h2>
-          <button className="topbar-button" aria-label="Close settings" title="Close" onClick={onClose}>
+          <h2>Model settings</h2>
+          <button className="topbar-button" aria-label="Close model settings" title="Close" onClick={onClose}>
             <CloseIcon />
           </button>
         </header>

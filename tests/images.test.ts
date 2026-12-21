@@ -60,6 +60,20 @@ describe('images in IndexedDB', () => {
     const found = await images.getImages([id, id, 'missing']);
     expect([...found.keys()]).toEqual([id]);
   });
+
+  it('caps in-memory copies of stored images while still reading older ones back from IndexedDB', async () => {
+    const batch: Record<string, string> = {};
+    for (let i = 0; i < 60; i++) batch[`img-${i}`] = `data:image/jpeg;base64,${i}`;
+    await images.storeImageData(batch);
+    // Simulate a fresh page load where stored images are fetched one by one, exceeding the in-memory cap.
+    vi.resetModules();
+    const reloaded = await import('../src/images');
+    const incognitoId = reloaded.addImage(URL_A);
+    for (let i = 0; i < 60; i++) expect(await reloaded.getImage(`img-${i}`)).toBe(`data:image/jpeg;base64,${i}`);
+    // The unstored incognito image must never be evicted, and the oldest stored image is still readable from IndexedDB.
+    expect(await reloaded.getImage(incognitoId)).toBe(URL_A);
+    expect(await reloaded.getImage('img-0')).toBe('data:image/jpeg;base64,0');
+  });
 });
 
 describe('pruneImages', () => {

@@ -30,8 +30,6 @@ type Props = {
 
 type Choices = { models: ModelOption[]; loaded: LoadedModel[] };
 
-const gigabytes = (bytes: number) => `${(bytes / 1e9).toFixed(1)} GB`;
-
 /** The model name in the top bar. Click it to pick a different downloaded model. */
 export default function ModelPicker({ dot, label, mono, loading,
   disabled,
@@ -273,7 +271,7 @@ export default function ModelPicker({ dot, label, mono, loading,
                 >
                   <span className="popover-check">{isLoaded && <CheckIcon />}</span>
                   <span className="popover-name">{m.name}</span>
-                  <span className="popover-size">{gigabytes(m.sizeBytes)}</span>
+                  <span className="popover-size">{formatMemoryBytes(m.sizeBytes)}</span>
                 </button>
                 {isLoaded && (
                   <button

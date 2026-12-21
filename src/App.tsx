@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { generateTitle, getLoadedModel, streamChat, ServerUnreachableError, type ChatMessage } from './api';
 import { ensureNothingLoaded, listLoaded, swapModel, tokenCounter, type ModelOption } from './lmstudio';
 import ModelPicker from './ModelPicker';
@@ -112,14 +112,13 @@ function within<T>(promise: Promise<T>, ms: number, timeoutMessage: string, sign
 }
 
 /** Makes a textarea grow with its content (up to the max-height set in CSS). */
-function useAutoGrow(ref: React.RefObject<HTMLTextAreaElement | null>) {
-  // Runs after every render, so it also catches a textarea that has just appeared.
+function useAutoGrow(ref: React.RefObject<HTMLTextAreaElement | null>, value: string, active = true) {
   useLayoutEffect(() => {
     const el = ref.current;
-    if (!el) return;
+    if (!el || !active) return;
     el.style.height = '';
     if (el.value) el.style.height = `${el.scrollHeight + el.offsetHeight - el.clientHeight}px`; // + borders
-  });
+  }, [ref, value, active]);
 }
 
 /** Enter submits and Shift+Enter adds a new line; or, if `ctrlToSend`, Ctrl+Enter submits and Enter adds a new line. */
@@ -200,8 +199,9 @@ export default function App() {
   const queueHere = queueChat === viewKey; // the queued messages belong to the chat on screen
   const shownQueue = queueHere ? queue : [];
 
-  useAutoGrow(inputRef);
-  useAutoGrow(editRef);
+  useAutoGrow(inputRef, input, messages.length === 0);
+  useAutoGrow(inputRef, input, messages.length > 0);
+  useAutoGrow(editRef, editText, editingIndex !== null);
 
   // Save chats and the sidebar size whenever they change.
   useEffect(() => {
@@ -272,11 +272,11 @@ export default function App() {
   // Theme, style and text size. "System" follows the computer's light/dark setting as it changes.
   useEffect(() => {
     const apply = () =>
-      applyAppearance(settings.theme, settings.textSize, settings.colour, settings.customColour, settings.lineSpacing, settings.style);
+      applyAppearance(settings.theme, settings.textSize, settings.colour, settings.customColour, settings.lineSpacing, settings.style, incognito);
     apply();
     if (settings.theme !== 'system') return;
     return followSystemTheme(apply);
-  }, [settings.theme, settings.textSize, settings.colour, settings.customColour, settings.lineSpacing, settings.style]);
+  }, [settings.theme, settings.textSize, settings.colour, settings.customColour, settings.lineSpacing, settings.style, incognito]);
 
   useEffect(() => {
     applyFonts(settings.textFont, settings.codeFont);
@@ -516,6 +516,8 @@ export default function App() {
     let trimmed = false;
     let failed = false;
     let frame = 0;
+    let flushTimer = 0;
+    let lastFlush = 0;
     let startedAt = 0; // when the first piece arrived
     let lastAt = 0; // when the latest one did
     const stats = { tokens: 0 };
@@ -543,10 +545,24 @@ export default function App() {
     // You may have opened another chat meanwhile: the reply carries on, but only its own chat shows it.
     const visible = () => incognito || viewId.current === chatId;
     streamRef.current = { chatId, snapshot: soFar };
-    // Re-render at most once per animation frame, not once per token.
+    // Re-render at most once every ~50 ms while streaming (immediate on the first piece), keeping long Markdown smooth.
+    const STREAM_FLUSH_MS = 50;
     const flush = () => {
       frame = 0;
+      lastFlush = Date.now();
       if (visible()) setMessages(soFar());
+    };
+    const scheduleFlush = () => {
+      if (frame || flushTimer) return;
+      const wait = lastFlush === 0 ? 0 : Math.max(0, STREAM_FLUSH_MS - (Date.now() - lastFlush));
+      if (wait === 0) {
+        frame = requestAnimationFrame(flush);
+      } else {
+        flushTimer = window.setTimeout(() => {
+          flushTimer = 0;
+          frame = requestAnimationFrame(flush);
+        }, wait);
+      }
     };
 
     /** If the chat is too long for the model's context, leaves out older messages (only in what is sent). */
@@ -556,7 +572,7 @@ export default function App() {
       // A model that can't see images gets only the text of earlier messages (the chat keeps its images).
       if (!loaded.vision && history[history.length - 1].images?.length) throw new NoVisionError();
       const shown = loaded.vision ? history : withoutImages(history);
-      const count = tokenCounter(currentModel);
+      const count = (counters.current[currentModel] ??= tokenCounter(currentModel));
       const system = settings.systemPrompt.trim() ? (await count(settings.systemPrompt)) + 8 : 0;
       const budget = loaded.contextLength - (settings.maxTokens ?? 1024) - system - 32;
       return fitToContext(tidyForModel(shown), budget, settings.overflow, count);
@@ -588,7 +604,7 @@ export default function App() {
         lastAt = Date.now();
         if (!startedAt) startedAt = lastAt;
         reply += piece;
-        if (!frame) frame = requestAnimationFrame(flush);
+        scheduleFlush();
       }
     } catch (e) {
       if (!controller.signal.aborted) {
@@ -597,6 +613,7 @@ export default function App() {
         failed = true;
       }
     } finally {
+      window.clearTimeout(flushTimer);
       cancelAnimationFrame(frame);
       // Keep whatever arrived; drop the reply if nothing did (or only blank space). Then save it.
       const final = view(false);
@@ -1068,6 +1085,8 @@ export default function App() {
     el.setSelectionRange(el.value.length, el.value.length);
   }, [editingIndex]);
 
+  const storageBytes = useMemo(() => (prefsOpen ? new Blob([JSON.stringify(chats)]).size : 0), [prefsOpen, chats]);
+
   const sendTitle = `Send (${settings.ctrlEnterToSend ? 'Ctrl+Enter' : 'Enter'})`;
   const activeTitle = incognito ? null : chats.find((c) => c.id === activeId)?.title; // shown in the top bar
   const firstUser = messages.findIndex((m) => m.role === 'user'); // replies before it have nothing to regenerate
@@ -1136,6 +1155,43 @@ export default function App() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
+
+  // The sidebar's handlers stay stable so memo(Sidebar) skips re-rendering on every streaming tick.
+  const sidebarHandlers = useRef({
+    showChat,
+    renameChat,
+    deleteChat,
+    newFolder,
+    renameFolder,
+    toggleFolder,
+    deleteFolder,
+    moveChat,
+    openPreferences,
+  });
+  useLayoutEffect(() => {
+    sidebarHandlers.current = {
+      showChat,
+      renameChat,
+      deleteChat,
+      newFolder,
+      renameFolder,
+      toggleFolder,
+      deleteFolder,
+      moveChat,
+      openPreferences,
+    };
+  });
+  const onSidebarNew = useCallback(() => sidebarHandlers.current.showChat(null), []);
+  const onSidebarOpen = useCallback((id: string, query?: string) => sidebarHandlers.current.showChat(id, query), []);
+  const onSidebarRename = useCallback((id: string, title: string) => sidebarHandlers.current.renameChat(id, title), []);
+  const onSidebarDelete = useCallback((id: string) => sidebarHandlers.current.deleteChat(id), []);
+  const onSidebarNewFolder = useCallback(() => sidebarHandlers.current.newFolder(), []);
+  const onSidebarRenameFolder = useCallback((id: string, name: string) => sidebarHandlers.current.renameFolder(id, name), []);
+  const onSidebarToggleFolder = useCallback((id: string) => sidebarHandlers.current.toggleFolder(id), []);
+  const onSidebarDeleteFolder = useCallback((id: string) => sidebarHandlers.current.deleteFolder(id), []);
+  const onSidebarNewChatInFolder = useCallback((folderId: string) => sidebarHandlers.current.showChat(null, undefined, folderId), []);
+  const onSidebarMoveChat = useCallback((chatId: string, folderId: string | null) => sidebarHandlers.current.moveChat(chatId, folderId), []);
+  const onSidebarOpenPreferences = useCallback(() => sidebarHandlers.current.openPreferences(), []);
 
   // The message rows' buttons all go through one function that never changes, so that MessageRow's memo can
   // skip rows that haven't changed. It calls the current version of each handler.
@@ -1341,7 +1397,7 @@ export default function App() {
             onCancel={() => loadAbort.current?.abort()}
             onEject={ejectModel}
           />
-          <button className="topbar-button" aria-label="Settings" title="Settings" onClick={() => {
+          <button className="topbar-button" aria-label="Model settings" title="Model settings" onClick={() => {
               setPrefsOpen(false);
               setSettingsOpen(true);
             }}>
@@ -1378,17 +1434,17 @@ export default function App() {
           locked={generating && incognito}
           size={sidebarSize}
           onSize={setSidebarSize}
-          onNew={() => showChat(null)}
-          onOpen={showChat}
-          onRename={renameChat}
-          onDelete={deleteChat}
-          onNewFolder={newFolder}
-          onRenameFolder={renameFolder}
-          onToggleFolder={toggleFolder}
-          onDeleteFolder={deleteFolder}
-          onNewChatInFolder={(folderId) => showChat(null, undefined, folderId)}
-          onMoveChat={moveChat}
-          onOpenPreferences={openPreferences}
+          onNew={onSidebarNew}
+          onOpen={onSidebarOpen}
+          onRename={onSidebarRename}
+          onDelete={onSidebarDelete}
+          onNewFolder={onSidebarNewFolder}
+          onRenameFolder={onSidebarRenameFolder}
+          onToggleFolder={onSidebarToggleFolder}
+          onDeleteFolder={onSidebarDeleteFolder}
+          onNewChatInFolder={onSidebarNewChatInFolder}
+          onMoveChat={onSidebarMoveChat}
+          onOpenPreferences={onSidebarOpenPreferences}
           focusSearch={searchFocus}
         />
         <div
@@ -1522,6 +1578,7 @@ export default function App() {
           onChange={setSettings}
           onClose={() => setSettingsOpen(false)}
           onReload={switchModel}
+          currentId={status === 'ready' ? model : null}
           busy={generating || !!loading}
           version={modelsVersion}
         />
@@ -1533,6 +1590,7 @@ export default function App() {
           onChange={setSettings}
           onClose={() => setPrefsOpen(false)}
           chatCount={chats.length}
+          storageBytes={storageBytes}
           onExport={() => downloadBackup(chats, folders)}
           onImport={importChats}
           onDeleteAll={deleteAllChats}

@@ -68,7 +68,7 @@ function MessageRow({ message: m, index, generating, streaming, canRegenerate, t
         </details>
       )}
       <div className="content">
-        <Markdown text={m.content} />
+        <Markdown text={m.content} streaming={streaming} />
       </div>
       {showSpeed && m.tokensPerSecond && <p className="msg-meta">{m.tokensPerSecond} tok/s</p>}
       {actions}

@@ -151,6 +151,29 @@ describe('applyAppearance', () => {
   it('survives an unknown colour name', () => {
     expect(() => applyAppearance('light', 'medium', 'neon' as never, '#7c5cff')).not.toThrow();
   });
+
+  it('updates <meta name="theme-color"> to match light, dark, colour and incognito', () => {
+    let meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+    if (!meta) {
+      meta = document.createElement('meta');
+      meta.name = 'theme-color';
+      document.head.appendChild(meta);
+    }
+    applyAppearance('dark', 'medium', 'default', '#7c5cff');
+    expect(meta.content).toBe('#181432');
+
+    applyAppearance('light', 'medium', 'default', '#7c5cff');
+    expect(meta.content).toBe('#f7f5ff');
+
+    applyAppearance('dark', 'medium', 'forest', '#7c5cff');
+    const forestDark = meta.content;
+    expect(forestDark).toMatch(/^#[0-9a-f]{6}$/);
+    expect(forestDark).not.toBe('#181432');
+
+    applyAppearance('dark', 'medium', 'forest', '#7c5cff', 'normal', 'default', true);
+    expect(meta.content).toMatch(/^#[0-9a-f]{6}$/);
+    expect(meta.content).not.toBe(forestDark);
+  });
 });
 
 describe('swatchBackground', () => {

@@ -1,7 +1,7 @@
-// Talks to LM Studio's local server (default http://localhost:1234).
+// Talks to LM Studio's local server (default http://127.0.0.1:1234, matching the SDK WebSocket).
 import { splitThinking } from './thinking';
 
-export const LMSTUDIO_URL = 'http://localhost:1234';
+export const LMSTUDIO_URL = 'http://127.0.0.1:1234';
 
 export type Role = 'system' | 'user' | 'assistant';
 export type ChatMessage = {

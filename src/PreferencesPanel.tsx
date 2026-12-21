@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
-import type { Colour, Settings, Style } from './settings';
+import { DEFAULT_SETTINGS, type Colour, type Settings, type Style } from './settings';
 import { swatchBackground } from './theme';
 import { CODE_FONTS, TEXT_FONTS, TEXT_FONT_GROUPS, loadAllFonts, type CodeFont, type TextFont } from './fonts';
 import { CloseIcon } from './icons';
@@ -37,11 +37,18 @@ type Props = {
   onChange: (settings: Settings) => void;
   onClose: () => void;
   chatCount: number; // saved chats
+  storageBytes: number; // approximate bytes used in localStorage for chats
   onExport: () => Promise<void>; // save a backup file (with the chats' images)
   onImport: (file: File) => Promise<string>; // add a backup file's chats; says what happened, or throws
   onDeleteAll: () => void;
   busy: boolean; // a reply is being written
 };
+
+function formatStorageSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(bytes < 10 * 1024 ? 1 : 0)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
 
 /** A row of buttons where exactly one is chosen. */
 function Segmented<T extends string>({
@@ -65,7 +72,7 @@ function Segmented<T extends string>({
 }
 
 /** Preferences for the whole app (not for one chat or model). Slides in from the left. */
-export default function PreferencesPanel({ settings, onChange, onClose, chatCount, onExport, onImport, onDeleteAll, busy }: Props) {
+export default function PreferencesPanel({ settings, onChange, onClose, chatCount, storageBytes, onExport, onImport, onDeleteAll, busy }: Props) {
   const [tab, setTab] = useState<Tab>('look');
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [dataNote, setDataNote] = useState<string | null>(null);
@@ -84,7 +91,10 @@ export default function PreferencesPanel({ settings, onChange, onClose, chatCoun
     }
   }
 
-  useEffect(loadAllFonts, []); // so each font's name can be shown in that font
+  // Only pull in the extra font stylesheets once the user opens the Text tab.
+  useEffect(() => {
+    if (tab === 'text') loadAllFonts();
+  }, [tab]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
@@ -93,6 +103,28 @@ export default function PreferencesPanel({ settings, onChange, onClose, chatCoun
   }, [onClose]);
 
   const set = (patch: Partial<Settings>) => onChange({ ...settings, ...patch });
+  const appearanceChanged =
+    settings.theme !== DEFAULT_SETTINGS.theme ||
+    settings.style !== DEFAULT_SETTINGS.style ||
+    settings.colour !== DEFAULT_SETTINGS.colour ||
+    settings.customColour !== DEFAULT_SETTINGS.customColour ||
+    settings.textFont !== DEFAULT_SETTINGS.textFont ||
+    settings.codeFont !== DEFAULT_SETTINGS.codeFont ||
+    settings.textSize !== DEFAULT_SETTINGS.textSize ||
+    settings.lineSpacing !== DEFAULT_SETTINGS.lineSpacing;
+
+  function resetAppearance() {
+    set({
+      theme: DEFAULT_SETTINGS.theme,
+      style: DEFAULT_SETTINGS.style,
+      colour: DEFAULT_SETTINGS.colour,
+      customColour: DEFAULT_SETTINGS.customColour,
+      textFont: DEFAULT_SETTINGS.textFont,
+      codeFont: DEFAULT_SETTINGS.codeFont,
+      textSize: DEFAULT_SETTINGS.textSize,
+      lineSpacing: DEFAULT_SETTINGS.lineSpacing,
+    });
+  }
 
   return (
     <div className="settings-overlay from-left" onMouseDown={onClose}>
@@ -184,6 +216,12 @@ export default function PreferencesPanel({ settings, onChange, onClose, chatCoun
                   </label>
                 </div>
                 <span className="hint">{settings.colour === 'custom' ? 'Custom' : SWATCHES.find(([v]) => v === settings.colour)?.[1]}</span>
+              </div>
+
+              <div className="prefs-reset">
+                <button className="secondary-button" onClick={resetAppearance} disabled={!appearanceChanged}>
+                  Reset appearance
+                </button>
               </div>
             </>
           )}
@@ -302,6 +340,11 @@ export default function PreferencesPanel({ settings, onChange, onClose, chatCoun
 
               <hr />
               <h3 className="settings-section">Your data</h3>
+              <p className="hint data-summary">
+                {chatCount === 0
+                  ? 'No saved chats yet.'
+                  : `${chatCount} saved ${chatCount === 1 ? 'chat' : 'chats'} · ${formatStorageSize(storageBytes)}`}
+              </p>
 
               <div className="data-actions">
                 <button

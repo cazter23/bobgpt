@@ -46,14 +46,30 @@ export async function shrinkImage(file: Blob): Promise<string> {
   return url;
 }
 
-// --- In memory: every image used since the app was opened (the only place incognito images live) ---
+// --- In memory: recently used images (the only place incognito images live) ---
 
-const memory = new Map<string, string>(); // id -> data URL
+const MAX_MEMORY_IMAGES = 50; // cap in-memory copies of images already backed by IndexedDB
+const memory = new Map<string, string>(); // id -> data URL (ordered least- to most-recently used)
+
+function touchMemory(id: string, url: string) {
+  memory.delete(id);
+  memory.set(id, url);
+  evictMemory();
+}
+
+function evictMemory() {
+  if (memory.size <= MAX_MEMORY_IMAGES) return;
+  for (const id of memory.keys()) {
+    if (memory.size <= MAX_MEMORY_IMAGES) break;
+    // Only evict images safely persisted in IndexedDB (never unstored attachments or incognito images).
+    if (stored.has(id) && !justStored.has(id)) memory.delete(id);
+  }
+}
 
 /** Keeps a (shrunk) image in memory and returns its new id. Nothing is written to storage. */
 export function addImage(url: string): string {
   const id = crypto.randomUUID();
-  memory.set(id, url);
+  touchMemory(id, url);
   return id;
 }
 
@@ -103,6 +119,7 @@ export async function storeImages(ids: string[]) {
     for (const [id, url] of entries) store.put(url, id);
   });
   for (const [id] of entries) stored.add(id);
+  evictMemory();
 }
 
 /** Adds images (id -> data URL, e.g. from a backup) to memory and IndexedDB. */
@@ -114,11 +131,14 @@ export async function storeImageData(images: Record<string, string>) {
 /** An image's data URL, from memory or IndexedDB. Undefined if it's gone. */
 export async function getImage(id: string): Promise<string | undefined> {
   const known = memory.get(id);
-  if (known) return known;
+  if (known) {
+    touchMemory(id, known);
+    return known;
+  }
   const url = await transaction<string>('readonly', (store) => store.get(id));
   if (typeof url !== 'string') return undefined;
-  memory.set(id, url);
   stored.add(id);
+  touchMemory(id, url);
   return url;
 }
 

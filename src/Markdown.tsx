@@ -70,11 +70,21 @@ const components: Components = {
 
 const remarkPlugins = [remarkGfm];
 const rehypePlugins = [rehypeHighlight];
+const streamingRehypePlugins: never[] = [];
 
-/** A reply's text as Markdown. Parsing and highlighting are costly, so it's only redone when the text changes. */
-export default memo(function Markdown({ text }: { text: string }) {
+/**
+ * A reply's text as Markdown. Parsing and highlighting are costly, so it's only redone when the text changes.
+ * While streaming, syntax highlighting is deferred until the reply finishes so code blocks aren't re-highlighted
+ * dozens of times a second.
+ */
+export default memo(function Markdown({ text, streaming = false }: { text: string; streaming?: boolean }) {
   return (
-    <ReactMarkdown remarkPlugins={remarkPlugins} rehypePlugins={rehypePlugins} components={components} urlTransform={safeUrl}>
+    <ReactMarkdown
+      remarkPlugins={remarkPlugins}
+      rehypePlugins={streaming ? streamingRehypePlugins : rehypePlugins}
+      components={components}
+      urlTransform={safeUrl}
+    >
       {text}
     </ReactMarkdown>
   );

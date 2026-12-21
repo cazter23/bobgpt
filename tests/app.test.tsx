@@ -409,6 +409,18 @@ describe('preferences', () => {
     expect(screen.getByText('Thinking (reasoning models)')).toBeTruthy();
     expect(screen.getByText('Behaviour')).toBeTruthy();
     expect(screen.getByText('Your data')).toBeTruthy();
+    expect(screen.getByText('No saved chats yet.')).toBeTruthy();
+  });
+
+  it('reset appearance restores default theme, style, colour and text settings', async () => {
+    start({ settings: { theme: 'dark', style: 'neon', colour: 'ember', lineSpacing: 'relaxed' } });
+    await typist.click(button('Preferences'));
+    const reset = screen.getByRole('button', { name: 'Reset appearance' }) as HTMLButtonElement;
+    expect(reset.disabled).toBe(false);
+    await typist.click(reset);
+    expect(reset.disabled).toBe(true);
+    expect(document.documentElement.getAttribute('data-style')).toBe('default');
+    expect(document.documentElement.getAttribute('data-spacing')).toBe('normal');
   });
 });
 
@@ -1003,13 +1015,28 @@ describe('loading a model', () => {
       confidence: 'high',
     });
     start();
-    await typist.click(button('Settings'));
+    await typist.click(button('Model settings'));
     const slider = (await screen.findByLabelText('Context length slider')) as HTMLInputElement;
     fireEvent.change(slider, { target: { value: '1000' } });
     expect((document.getElementById('context-length-input') as HTMLInputElement).value).toBe('131072');
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toMatch(/May not fit in memory/i);
     vi.mocked(lmstudio.estimateModelMemory).mockResolvedValue(null);
+  });
+
+  it('matches the active model in Model settings when multiple models are loaded', async () => {
+    vi.mocked(lmstudio.listChatModels).mockResolvedValueOnce([
+      { key: 'other-model', name: 'Other Model', sizeBytes: 4e9, maxContext: 8192 },
+      { key: 'test-model', name: 'Active Test Model', sizeBytes: 8e9, maxContext: 32768 },
+    ]);
+    vi.mocked(lmstudio.listLoaded).mockResolvedValueOnce([
+      { identifier: 'other-model', key: 'other-model', contextLength: 4096, vision: false },
+      { identifier: 'test-model', key: 'test-model', contextLength: 8192, vision: false },
+    ]);
+    start();
+    await screen.findByRole('button', { name: /test-model/i });
+    await typist.click(button('Model settings'));
+    expect(await screen.findByText('Active Test Model')).toBeTruthy();
   });
 
   it('shows the context length slider and memory warning when selecting a model to load', async () => {

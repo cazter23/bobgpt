@@ -37,6 +37,31 @@ export default defineConfig({
       process: fileURLToPath(new URL('./src/process-shim.ts', import.meta.url)),
     },
   },
+  build: {
+    rollupOptions: {
+      output: {
+        // Keep heavy vendor libraries in their own cacheable chunks so app updates don't re-download them.
+        manualChunks(id) {
+          if (!id.includes('node_modules')) return;
+          if (id.includes('@lmstudio/sdk')) return 'lmstudio';
+          if (
+            id.includes('react-markdown') ||
+            id.includes('rehype-') ||
+            id.includes('remark-') ||
+            id.includes('highlight.js') ||
+            id.includes('lowlight') ||
+            id.includes('unified') ||
+            id.includes('micromark') ||
+            id.includes('mdast') ||
+            id.includes('hast')
+          ) {
+            return 'markdown';
+          }
+          if (id.includes('react-dom') || /[\\/]react[\\/]/.test(id)) return 'react';
+        },
+      },
+    },
+  },
   test: {
     environment: 'jsdom', // a pretend browser, so localStorage, IndexedDB and React can be used
     include: ['tests/**/*.test.{ts,tsx}'],

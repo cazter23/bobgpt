@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type PointerEvent } from 'react';
+import { Fragment, memo, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type PointerEvent } from 'react';
 import type { Chat, Folder, SidebarSize } from './storage';
 import { downloadChatMarkdown } from './export';
 import { ChevronIcon, CloseIcon, DownloadIcon, EditIcon, FolderIcon, FolderPlusIcon, PlusIcon, SearchIcon, SlidersIcon, TrashIcon } from './icons';
@@ -60,7 +60,7 @@ type Props = {
   focusSearch: number; // goes up when Ctrl+K is pressed
 };
 
-export default function Sidebar(props: Props) {
+export default memo(function Sidebar(props: Props) {
   const { chats, folders, activeId, locked, size, onSize } = props;
   const [dragWidth, setDragWidth] = useState<number | null>(null);
   const [draggedChat, setDraggedChat] = useState<string | null>(null); // a chat being dragged to a folder
@@ -271,7 +271,7 @@ export default function Sidebar(props: Props) {
       />
     </>
   );
-}
+});
 
 /** Rename-in-place for a row: Enter saves, Escape cancels, clicking away saves. */
 function useRename(current: string, onSave: (value: string) => void, label: string, startOpen = false) {

@@ -163,11 +163,23 @@ describe('the app files in /assets/', () => {
   });
 
   it('are kept to a limited number, dropping the oldest first', async () => {
-    for (let i = 0; i < 170; i++) await sw.fetchEvent(`${ORIGIN}/assets/file-${i}.js`);
+    for (let i = 0; i < 320; i++) await sw.fetchEvent(`${ORIGIN}/assets/file-${i}.js`);
     const [store] = [...sw.stores.values()];
-    expect(store.size).toBe(150);
+    expect(store.size).toBe(300);
     expect(await sw.caches.match('/assets/file-0.js')).toBeUndefined();
-    expect(await sw.caches.match('/assets/file-169.js')).toBeDefined();
+    expect(await sw.caches.match('/assets/file-319.js')).toBeDefined();
+  });
+});
+
+describe('static PWA files (icons and manifest)', () => {
+  it('are fetched from the server first and served from cache when offline', async () => {
+    const icon = `${ORIGIN}/favicon.svg`;
+    const manifest = `${ORIGIN}/manifest.webmanifest`;
+    expect((await sw.fetchEvent(icon)).handled).toBe(true);
+    expect((await sw.fetchEvent(manifest)).handled).toBe(true);
+    sw.network.online = false;
+    expect(await (await sw.fetchEvent(icon)).response!.text()).toBe(`body of ${icon}`);
+    expect(await (await sw.fetchEvent(manifest)).response!.text()).toBe(`body of ${manifest}`);
   });
 });
 

@@ -6,7 +6,14 @@
 // (Chats live in the browser's localStorage and IndexedDB, as before.)
 
 const CACHE = 'bobgpt-v1';
-const MAX_FILES = 150; // the oldest copies go first, so rebuilding the app many times doesn't pile up files
+const MAX_FILES = 300; // the oldest copies go first, so rebuilding the app many times doesn't pile up files
+const STATIC_FILES = new Set([
+  '/favicon.svg',
+  '/manifest.webmanifest',
+  '/icon-192.png',
+  '/icon-512.png',
+  '/icon-maskable-512.png',
+]);
 
 self.addEventListener('install', () => self.skipWaiting());
 
@@ -40,6 +47,19 @@ self.addEventListener('fetch', (event) => {
           return response;
         })
         .catch(() => caches.match('/index.html')),
+    );
+    return;
+  }
+
+  // Static PWA files (icon, manifest): network-first so updates arrive at once, with offline fallback.
+  if (STATIC_FILES.has(url.pathname)) {
+    event.respondWith(
+      fetch(request)
+        .then((response) => {
+          if (response.ok) event.waitUntil(remember(request, response.clone()));
+          return response;
+        })
+        .catch(() => caches.match(request)),
     );
     return;
   }

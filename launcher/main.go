@@ -3,12 +3,13 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"embed"
 	"flag"
 	"fmt"
+	"io"
 	"io/fs"
-	"log"
 	"net"
 	"net/http"
 	"os"
@@ -43,6 +44,42 @@ func openBrowser(url string) {
 	_ = cmd.Start()
 }
 
+// isBobGPTRunning checks whether the server already listening on addr is BobGPT itself
+// (rather than some other local app that happens to occupy the same port).
+func isBobGPTRunning(addr string) bool {
+	client := &http.Client{Timeout: 400 * time.Millisecond}
+	resp, err := client.Get(fmt.Sprintf("http://%s/__bobgpt", addr))
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return false
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 16))
+	return err == nil && strings.TrimSpace(string(body)) == "bobgpt"
+}
+
+// pauseBeforeExit keeps the console window open on Windows when double-clicked,
+// so fatal error messages remain readable instead of flashing shut.
+func pauseBeforeExit() {
+	if runtime.GOOS != "windows" {
+		return
+	}
+	fi, err := os.Stdin.Stat()
+	if err != nil || (fi.Mode()&os.ModeCharDevice) == 0 {
+		return
+	}
+	fmt.Fprint(os.Stderr, "\nPress Enter to close...")
+	_, _ = bufio.NewReader(os.Stdin).ReadString('\n')
+}
+
+func fatal(format string, args ...any) {
+	fmt.Fprintf(os.Stderr, format+"\n", args...)
+	pauseBeforeExit()
+	os.Exit(1)
+}
+
 func main() {
 	port := flag.String("port", defaultPort(), "port to serve BobGPT on (default 5173, or BOBGPT_PORT)")
 	noOpen := flag.Bool("no-open", false, "start the server without opening a browser")
@@ -51,24 +88,37 @@ func main() {
 	addr := net.JoinHostPort("127.0.0.1", *port)
 	url := fmt.Sprintf("http://localhost:%s", *port)
 
-	// If BobGPT is already running on this port, just open the browser instead of failing.
-	if conn, err := net.DialTimeout("tcp", addr, 300*time.Millisecond); err == nil {
-		_ = conn.Close()
-		fmt.Printf("BobGPT is already running at %s\n", url)
-		if !*noOpen {
-			openBrowser(url)
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		if isBobGPTRunning(addr) {
+			fmt.Printf("BobGPT is already running at %s\n", url)
+			if !*noOpen {
+				openBrowser(url)
+			}
+			return
 		}
-		return
+		fmt.Fprintf(os.Stderr, "Could not start BobGPT on port %s: another app is already using it (%v).\n", *port, err)
+		fmt.Fprintf(os.Stderr, "Close that app to keep your saved chats on port %s, or run on another port:\n", *port)
+		fmt.Fprintf(os.Stderr, "  bobgpt --port 5174\n")
+		pauseBeforeExit()
+		os.Exit(1)
 	}
 
 	subFS, err := fs.Sub(embeddedFS, "dist")
 	if err != nil {
-		log.Fatalf("embedded assets missing: %v", err)
+		_ = ln.Close()
+		fatal("Embedded assets missing: %v", err)
 	}
 	fileServer := http.FileServer(http.FS(subFS))
 
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p := r.URL.Path
+		if p == "/__bobgpt" {
+			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+			w.Header().Set("Cache-Control", "no-store")
+			_, _ = w.Write([]byte("bobgpt"))
+			return
+		}
 		switch {
 		case strings.HasPrefix(p, "/assets/"):
 			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
@@ -80,11 +130,6 @@ func main() {
 		}
 		fileServer.ServeHTTP(w, r)
 	})
-
-	ln, err := net.Listen("tcp", addr)
-	if err != nil {
-		log.Fatalf("could not start on %s: %v", addr, err)
-	}
 
 	srv := &http.Server{
 		Handler:           handler,
@@ -103,7 +148,7 @@ func main() {
 
 	go func() {
 		if err := srv.Serve(ln); err != nil && err != http.ErrServerClosed {
-			log.Fatalf("server error: %v", err)
+			fatal("Server error: %v", err)
 		}
 	}()
 
