@@ -14,9 +14,15 @@ const PER_MESSAGE_OVERHEAD = 8;
  */
 export const IMAGE_TOKENS = 1000;
 
+/** The text a message sends: any attached files, then its typed content. */
+function messageText(m: ChatMessage): string {
+  const files = (m.files ?? []).map((f) => `[File: ${f.name}]\n${f.content}`).join('\n\n');
+  return [files, m.content].filter(Boolean).join('\n\n');
+}
+
 /** What one message costs: its text, the role markers, and any images. */
 async function messageCost(m: ChatMessage, count: (text: string) => Promise<number>): Promise<number> {
-  return (await count(m.content)) + PER_MESSAGE_OVERHEAD + (m.images?.length ?? 0) * IMAGE_TOKENS;
+  return (await count(messageText(m))) + PER_MESSAGE_OVERHEAD + (m.images?.length ?? 0) * IMAGE_TOKENS;
 }
 
 /** How many tokens a chat takes up in the model's context (with the system prompt, if any). */
@@ -69,10 +75,12 @@ export function tidyForModel(history: ChatMessage[]): ChatMessage[] {
     const prev = out[out.length - 1];
     if (prev && prev.role === m.role) {
       const images = [...(prev.images ?? []), ...(m.images ?? [])];
+      const files = [...(prev.files ?? []), ...(m.files ?? [])];
       out[out.length - 1] = {
         ...prev,
         content: [prev.content, m.content].filter(Boolean).join('\n\n'), // an image-only message has no text
         ...(images.length ? { images } : {}),
+        ...(files.length ? { files } : {}),
       };
     } else if (prev || m.role === 'user') {
       out.push(m);

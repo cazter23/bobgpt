@@ -2,7 +2,10 @@ import { isValidElement, memo, useRef, type ComponentProps, type ReactNode } fro
 import CopyButton from './CopyButton';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import remarkMath from 'remark-math';
 import rehypeHighlight from 'rehype-highlight';
+import rehypeKatex from 'rehype-katex';
+import 'katex/dist/katex.min.css';
 import { safeUrl, siteOf } from './links';
 
 function CodeBlock({ children, preProps }: { children?: ReactNode; preProps: ComponentProps<'pre'> }) {
@@ -68,8 +71,8 @@ const components: Components = {
   ),
 };
 
-const remarkPlugins = [remarkGfm];
-const rehypePlugins = [rehypeHighlight];
+const remarkPlugins = [remarkGfm, remarkMath];
+const rehypePlugins = [rehypeKatex, rehypeHighlight];
 const streamingRehypePlugins: never[] = [];
 
 /**

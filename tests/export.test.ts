@@ -24,6 +24,13 @@ describe('chatToMarkdown', () => {
     expect(one).not.toContain('data:');
   });
 
+  it('includes attached text files as fenced blocks before the message', () => {
+    const md = chatToMarkdown(
+      chat('T', [user('see attached', { files: [{ name: 'notes.txt', content: 'hello' }] })]),
+    );
+    expect(md).toContain('[File: notes.txt]\n\n```\nhello\n```\n\nsee attached');
+  });
+
   it('keeps code blocks as written', () => {
     const md = chatToMarkdown(chat('T', [bot('```py\nprint(1)\n```')]));
     expect(md).toContain('```py\nprint(1)\n```');
@@ -40,6 +47,20 @@ describe('chatToMarkdown', () => {
     expect(md).toContain('mine [Image: u](https://example.com/u.png)');
     expect(md).toContain('see [Image: a cat](https://example.com/cat.png?q=secret) and &lt;iframe src="https://example.com/f">&lt;/iframe>');
     expect(md).not.toMatch(/!\[|<img|<iframe/);
+  });
+  it('preserves raw code in attached files and uses a longer fence when the file contains backticks', () => {
+    const md = chatToMarkdown(
+      chat('Code', [
+        user('Check these', {
+          files: [
+            { name: 'page.html', content: '<div class="x"><script>alert(1)</script></div>' },
+            { name: 'doc.md', content: '```ts\nconst x = 1;\n```\n![img](https://evil.test/x.png)' },
+          ],
+        }),
+      ]),
+    );
+    expect(md).toContain('```\n<div class="x"><script>alert(1)</script></div>\n```');
+    expect(md).toContain('````\n```ts\nconst x = 1;\n```\n![img](https://evil.test/x.png)\n````');
   });
 });
 

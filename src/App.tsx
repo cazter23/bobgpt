@@ -18,6 +18,7 @@ import PreferencesPanel from './PreferencesPanel';
 import { SETTINGS_KEY, loadSettings, saveSettings, type ModelLoadSettings, type Settings } from './settings';
 import { ContextError, NoVisionError, conversationTokens, fitToContext, tidyForModel, withoutImages } from './trim';
 import { addImage, forgetImages, getImages, imageIdsIn, pruneImages, shrinkImage, storeImageData, storeImages } from './images';
+import { isTextFile, readTextFile, TEXT_FILE_ACCEPT, type AttachedFile } from './files';
 import { AttachmentThumb, MessageImages } from './ImageThumbs';
 import MessageRow, { type RowAction } from './MessageRow';
 import { splitThinking } from './thinking';
@@ -30,6 +31,7 @@ import {
   ArrowDownIcon,
   CloseIcon,
   ComposeIcon,
+  FileIcon,
   GearIcon,
   GhostIcon,
   PlusIcon,
@@ -82,9 +84,20 @@ function pickGreeting(): string {
 
 const NO_VISION = "The loaded model can't see images. Load a vision model to attach them.";
 
-/** One of your messages, with its images (if any). An edited message keeps its `id`. */
-function userMessage(text: string, images: string[], id: string = crypto.randomUUID()): ChatMessage {
-  return { id, role: 'user', content: text, ...(images.length ? { images } : {}) };
+/** One of your messages, with its images and files (if any). An edited message keeps its `id`. */
+function userMessage(
+  text: string,
+  images: string[],
+  id: string = crypto.randomUUID(),
+  files: { name: string; content: string }[] = [],
+): ChatMessage {
+  return {
+    id,
+    role: 'user',
+    content: text,
+    ...(images.length ? { images } : {}),
+    ...(files.length ? { files } : {}),
+  };
 }
 
 /** True while files (not, say, a chat from the sidebar) are being dragged. */
@@ -163,8 +176,9 @@ export default function App() {
   const [modelsVersion, setModelsVersion] = useState(0); // goes up after each swap
   const [incognito, setIncognito] = useState(false); // this chat is never saved
   const [leaveAction, setLeaveAction] = useState<(() => void) | null>(null); // waiting for "discard this incognito chat?"
-  const [queue, setQueue] = useState<{ id: string; text: string; images: string[] }[]>([]); // messages waiting to be sent, one at a time, each after the previous reply
+  const [queue, setQueue] = useState<{ id: string; text: string; images: string[]; files: { name: string; content: string }[] }[]>([]); // messages waiting to be sent, one at a time, each after the previous reply
   const [attachments, setAttachments] = useState<string[]>([]); // ids of images waiting in the input box
+  const [fileAttachments, setFileAttachments] = useState<AttachedFile[]>([]); // text/code files waiting in the input box
   const [vision, setVision] = useState(false); // the loaded model can see images
   const [dragOver, setDragOver] = useState(false); // files are being dragged over the chat
   const incognitoImages = useRef(new Set<string>()); // images from this incognito chat, held only in memory
@@ -176,7 +190,7 @@ export default function App() {
   const streamRef = useRef<{ chatId: string; snapshot: () => ChatMessage[] } | null>(null); // the reply being written: its chat, and the chat as it is so far
   const viewId = useRef<string | null>(null); // the saved chat on screen
   const [queueExpanded, setQueueExpanded] = useState(false); // show every queued message, not just the first few
-  const [leavingItem, setLeavingItem] = useState<{ id: string; text: string; images: string[]; index: number } | null>(null); // a removed row, shrinking away
+  const [leavingItem, setLeavingItem] = useState<{ id: string; text: string; images: string[]; files: { name: string; content: string }[]; index: number } | null>(null); // a removed row, shrinking away
   const [queuePaused, setQueuePaused] = useState(false); // after Stop or an error, the queue waits for you
   const pendingName = useRef<{ modelId: string; chatId: string; userText: string; replyText: string } | null>(null); // a chat name still to be asked for
   const refreshSeq = useRef(0); // bumps on each model check, so an older answer can't overwrite a newer one
@@ -350,7 +364,10 @@ export default function App() {
         ...existing, // keeps its folder
         id,
         // A chat started from a folder's menu is "Unnamed chat" until you name it; if you haven't, its first message names it.
-        title: existing && !(existing.messages.length === 0 && existing.title === UNNAMED_CHAT) ? existing.title : titleFrom(msgs[0].content),
+        title:
+          existing && !(existing.messages.length === 0 && existing.title === UNNAMED_CHAT)
+            ? existing.title
+            : titleFrom(msgs[0].content || msgs[0].files?.[0]?.name || ''),
         messages: msgs,
         updatedAt: Date.now(),
       };
@@ -453,7 +470,7 @@ export default function App() {
       return;
     }
     setError(null);
-    if (input.trim() || attachments.length) send(); // a message that failed to send was put back in the box
+    if (input.trim() || attachments.length || fileAttachments.length) send(); // a message that failed to send was put back in the box
   }
 
   /**
@@ -653,7 +670,12 @@ export default function App() {
       // After the first reply of a saved chat, let the model write its name (if that's switched on).
       // Not after an error: the model may have been unloaded, and asking it for a name could load it again.
       if (gotReply && !stopped && !failed && !incognito && settings.autoTitle && history.length === 1 && final.content) {
-        pendingName.current = { modelId: currentModel, chatId, userText: history[0].content, replyText: final.content };
+        pendingName.current = {
+          modelId: currentModel,
+          chatId,
+          userText: history[0].content || history[0].files?.[0]?.name || '',
+          replyText: final.content,
+        };
       }
     }
   }
@@ -669,7 +691,8 @@ export default function App() {
   async function send() {
     const text = input.trim();
     const images = attachments;
-    if (!text && images.length === 0) return;
+    const files = fileAttachments.map(({ name, content }) => ({ name, content }));
+    if (!text && images.length === 0 && files.length === 0) return;
     if (images.length > 0 && !vision) {
       setError(NO_VISION);
       return;
@@ -681,41 +704,59 @@ export default function App() {
     if (generating && !writingHere) return; // a reply is being written in another chat: this one waits for it
     if (busy.current || queuePausedWithItems) {
       if (busy.current && loadingRef.current) return;
-      const item = { id: crypto.randomUUID(), text, images };
+      const item = { id: crypto.randomUUID(), text, images, files };
       setQueue((q) => (queueHere ? [...q, item] : [item]));
       setQueueChat(viewKey);
       setInput('');
       setAttachments([]);
+      setFileAttachments([]);
       return;
     }
     setInput(''); // cleared at once, so a quick second Enter can't send or queue it again
     setAttachments([]);
-    if (!(await replyTo([...messages, userMessage(text, images)]))) {
+    setFileAttachments([]);
+    if (!(await replyTo([...messages, userMessage(text, images, undefined, files)]))) {
       setInput(text);
       setAttachments(images);
+      setFileAttachments(fileAttachments);
     }
   }
 
-  /** Shrinks image files and adds them to the input box. They're kept in memory until the message is sent. */
+  /**
+   * Reads attached files into the input box: images are shrunk and stored as before (when the model can see them),
+   * and text/code files are read as text so every model can use them. They're kept in memory until the message is sent.
+   */
   async function attachFiles(files: File[]) {
     if (files.length === 0) return;
     const images = files.filter((f) => f.type.startsWith('image/'));
-    if (images.length === 0) {
-      setError('Only images can be attached.');
-      return;
-    }
-    if (!vision) {
-      setError(NO_VISION);
-      return;
-    }
+    const texts = files.filter((f) => !f.type.startsWith('image/') && isTextFile(f));
+    const unsupported = files.filter((f) => !f.type.startsWith('image/') && !isTextFile(f));
     setError(null);
-    for (const file of images) {
+    if (images.length > 0 && !vision) setError(NO_VISION);
+    if (unsupported.length > 0) {
+      setError(
+        unsupported.length === 1
+          ? `"${unsupported[0].name}" isn't a text or code file.`
+          : "Some of those files aren't text or code files.",
+      );
+    }
+    if (images.length > 0 && vision) {
+      for (const file of images) {
+        try {
+          const id = addImage(await shrinkImage(file));
+          if (incognito) incognitoImages.current.add(id);
+          setAttachments((a) => [...a, id]);
+        } catch {
+          setError("Couldn't read that image.");
+        }
+      }
+    }
+    for (const file of texts) {
       try {
-        const id = addImage(await shrinkImage(file));
-        if (incognito) incognitoImages.current.add(id);
-        setAttachments((a) => [...a, id]);
-      } catch {
-        setError("Couldn't read that image.");
+        const attached = await readTextFile(file);
+        setFileAttachments((a) => [...a, attached]);
+      } catch (e) {
+        setError(e instanceof Error ? e.message : `Couldn't read "${file.name}".`);
       }
     }
     inputRef.current?.focus();
@@ -724,6 +765,10 @@ export default function App() {
   function removeAttachment(id: string) {
     setAttachments((a) => a.filter((x) => x !== id));
     forgetImages([id]);
+  }
+
+  function removeFileAttachment(id: string) {
+    setFileAttachments((a) => a.filter((x) => x.id !== id));
   }
 
   // A file dropped outside the chat would make the browser open it (and leave the app), so such drops are ignored.
@@ -816,7 +861,7 @@ export default function App() {
     if (generating || busy.current || queuePaused || queue.length === 0 || loading || !queueHere) return;
     const next = queue[0];
     setQueue((q) => q.slice(1));
-    replyTo([...messages, userMessage(next.text, next.images)]).then((started) => {
+    replyTo([...messages, userMessage(next.text, next.images, undefined, next.files)]).then((started) => {
       if (!started) {
         setQueue((q) => [next, ...q]);
         setQueuePaused(true);
@@ -867,9 +912,9 @@ export default function App() {
   function submitEdit() {
     if (editingIndex === null) return;
     const text = editText.trim();
-    const { id, images = [] } = messages[editingIndex]; // an edit keeps the message's images (and its id)
-    if (!text && images.length === 0) return;
-    replyTo([...messages.slice(0, editingIndex), userMessage(text, images, id)]);
+    const { id, images = [], files = [] } = messages[editingIndex]; // an edit keeps the message's images, files (and its id)
+    if (!text && images.length === 0 && files.length === 0) return;
+    replyTo([...messages.slice(0, editingIndex), userMessage(text, images, id, files)]);
   }
 
   /** Unloads the current model and loads another, with its saved context length and GPU offload. */
@@ -1019,6 +1064,7 @@ export default function App() {
     }
     if (incognito) forgetIncognitoImages();
     setAttachments([]);
+    setFileAttachments([]);
     setIncognito(false);
     setLeaveAction(null);
     setActiveId(target);
@@ -1102,6 +1148,37 @@ export default function App() {
   function moveChat(chatId: string, folderId: string | null) {
     setChats((prev) => prev.map((c) => (c.id === chatId ? { ...c, folderId } : c)));
     if (folderId) setFolders((prev) => prev.map((f) => (f.id === folderId ? { ...f, collapsed: false } : f)));
+  }
+
+  /** Pins or unpins a chat. Pinning doesn't change when it was last used. */
+  function togglePinChat(id: string) {
+    setChats((prev) => prev.map((c) => (c.id === id ? { ...c, pinned: c.pinned === true ? undefined : true } : c)));
+  }
+
+  /**
+   * Starts a new chat with the messages up to `index` (and the model's reply so far), keeping their ids fresh
+   * so the two chats don't share message identities. Not in incognito chats, which are never saved.
+   */
+  function forkChat(index: number) {
+    if (busy.current || incognito || messages.length === 0) return;
+    const source = chats.find((c) => c.id === activeId);
+    if (!source) return;
+    const baseTitle = source.title.replace(/\s*\(fork\)$/, '');
+    const fork: Chat = {
+      id: crypto.randomUUID(),
+      title: `${baseTitle} (fork)`,
+      messages: messages.slice(0, index + 1).map((m) => ({
+        ...m,
+        id: crypto.randomUUID(),
+        ...(m.images ? { images: [...m.images] } : {}),
+        ...(m.files ? { files: m.files.map((f) => ({ ...f })) } : {}),
+      })),
+      updatedAt: Date.now(),
+      ...(source.folderId ? { folderId: source.folderId } : {}),
+    };
+    setChats((prev) => [fork, ...prev]);
+    openChat(fork.id);
+    setMessages(fork.messages); // openChat looks the chat up in the old list; this one is new
   }
 
   // Put the cursor at the end of the text when an edit box opens.
@@ -1193,6 +1270,7 @@ export default function App() {
     toggleFolder,
     deleteFolder,
     moveChat,
+    togglePinChat,
     openPreferences,
   });
   useLayoutEffect(() => {
@@ -1205,6 +1283,7 @@ export default function App() {
       toggleFolder,
       deleteFolder,
       moveChat,
+      togglePinChat,
       openPreferences,
     };
   });
@@ -1218,18 +1297,20 @@ export default function App() {
   const onSidebarDeleteFolder = useCallback((id: string) => sidebarHandlers.current.deleteFolder(id), []);
   const onSidebarNewChatInFolder = useCallback((folderId: string) => sidebarHandlers.current.showChat(null, undefined, folderId), []);
   const onSidebarMoveChat = useCallback((chatId: string, folderId: string | null) => sidebarHandlers.current.moveChat(chatId, folderId), []);
+  const onSidebarTogglePin = useCallback((chatId: string) => sidebarHandlers.current.togglePinChat(chatId), []);
   const onSidebarOpenPreferences = useCallback(() => sidebarHandlers.current.openPreferences(), []);
 
   // The message rows' buttons all go through one function that never changes, so that MessageRow's memo can
   // skip rows that haven't changed. It calls the current version of each handler.
-  const rowHandlers = useRef({ regenerate, startEdit, deleteMessage });
+  const rowHandlers = useRef({ regenerate, startEdit, deleteMessage, forkChat });
   useLayoutEffect(() => {
-    rowHandlers.current = { regenerate, startEdit, deleteMessage };
+    rowHandlers.current = { regenerate, startEdit, deleteMessage, forkChat };
   });
   const onRowAction = useCallback((action: RowAction, index: number) => {
     const handlers = rowHandlers.current;
     if (action === 'regenerate') handlers.regenerate(index);
     else if (action === 'edit') handlers.startEdit(index);
+    else if (action === 'fork') handlers.forkChat(index);
     else handlers.deleteMessage(index);
   }, []);
 
@@ -1273,8 +1354,9 @@ export default function App() {
             </div>
           )}
           {(() => {
-            const rows: { id: string; text: string; images: string[]; leaving?: boolean }[] = shownQueue.map((item) => ({ ...item }));
+            const rows: { id: string; text: string; images: string[]; files: { name: string; content: string }[]; leaving?: boolean }[] = shownQueue.map((item) => ({ ...item }));
             const imageCount = (n: number) => (n === 0 ? '' : n === 1 ? '1 image' : `${n} images`);
+            const fileCount = (n: number) => (n === 0 ? '' : n === 1 ? '1 file' : `${n} files`);
             if (leavingItem) rows.splice(Math.min(leavingItem.index, rows.length), 0, { ...leavingItem, leaving: true });
             const shown = queueExpanded || rows.length <= 3 ? rows : rows.slice(0, 3);
             return (
@@ -1283,7 +1365,7 @@ export default function App() {
                   <div key={row.id} className={`queue-item${i === 0 && !row.leaving ? ' next' : ''}${row.leaving ? ' leaving' : ''}`}>
                     <span className="queue-num">{i + 1}</span>
                     <span className="queue-text" title={row.text}>
-                      {[row.text, imageCount(row.images.length)].filter(Boolean).join(' · ')}
+                      {[row.text, imageCount(row.images.length), fileCount(row.files.length)].filter(Boolean).join(' · ')}
                     </span>
                     {i === 0 && !row.leaving && !queuePaused && <span className="queue-next">Up next</span>}
                     {!row.leaving && row.text && <CopyButton className="queue-remove" text={row.text} />}
@@ -1310,27 +1392,39 @@ export default function App() {
         </div>
       )}
     <div className={`inputbox${shownQueue.length > 0 ? ' has-queue' : ''}${dragOver ? ' drop-target' : ''}`}>
-      {attachments.length > 0 && (
+      {(attachments.length > 0 || fileAttachments.length > 0) && (
         <div className="attachments">
           {attachments.map((id) => (
             <AttachmentThumb key={id} id={id} onRemove={() => removeAttachment(id)} />
           ))}
+          {fileAttachments.map((file) => (
+            <div key={file.id} className="file-attachment" title={file.name}>
+              <FileIcon />
+              <span className="file-attachment-name">{file.name}</span>
+              <button
+                className="attachment-remove"
+                aria-label={`Remove ${file.name}`}
+                title={`Remove ${file.name}`}
+                onClick={() => removeFileAttachment(file.id)}
+              >
+                <CloseIcon />
+              </button>
+            </div>
+          ))}
         </div>
       )}
-      {/* aria-disabled rather than disabled, so the tooltip saying why still shows */}
       <button
         className="attach-button"
-        aria-label="Attach images"
-        aria-disabled={!vision}
-        title={vision ? 'Attach images' : 'Needs a model that can see images'}
-        onClick={() => vision && attachInput.current?.click()}
+        aria-label="Attach files"
+        title={vision ? 'Attach images or text files' : 'Attach text or code files'}
+        onClick={() => attachInput.current?.click()}
       >
         <PlusIcon />
       </button>
       <input
         ref={attachInput}
         type="file"
-        accept="image/*"
+        accept={vision ? `image/*,${TEXT_FILE_ACCEPT}` : TEXT_FILE_ACCEPT}
         multiple
         hidden
         onChange={(e) => {
@@ -1344,8 +1438,8 @@ export default function App() {
         onChange={(e) => setInput(e.target.value)}
         onKeyDown={enterToSubmit(send, settings.ctrlEnterToSend)}
         onPaste={(e) => {
-          // A pasted image is attached; if the clipboard also has text (e.g. cells copied from a spreadsheet), the text wins.
-          const files = [...e.clipboardData.files].filter((f) => f.type.startsWith('image/'));
+          // A pasted image or text/code file is attached; if the clipboard also has plain text (e.g. cells copied from a spreadsheet), the text wins.
+          const files = [...e.clipboardData.files].filter((f) => f.type.startsWith('image/') || isTextFile(f));
           if (files.length === 0 || e.clipboardData.types.includes('text/plain')) return;
           e.preventDefault();
           attachFiles(files);
@@ -1364,7 +1458,7 @@ export default function App() {
         rows={1}
         autoFocus
       />
-      {writingHere && !input.trim() && attachments.length === 0 ? (
+      {writingHere && !input.trim() && attachments.length === 0 && fileAttachments.length === 0 ? (
         <button className="icon-button" aria-label="Stop" title="Stop (Esc)" onClick={() => abortRef.current?.abort()}>
           <StopIcon />
         </button>
@@ -1381,7 +1475,7 @@ export default function App() {
           }
           onClick={send}
           // Dimmed while there's nothing to send, so it's clear at a glance whether Enter would do anything.
-          disabled={!!loading || (generating && !writingHere) || (!input.trim() && attachments.length === 0)}
+          disabled={!!loading || (generating && !writingHere) || (!input.trim() && attachments.length === 0 && fileAttachments.length === 0)}
         >
           <SendIcon />
         </button>
@@ -1474,6 +1568,7 @@ export default function App() {
           onDeleteFolder={onSidebarDeleteFolder}
           onNewChatInFolder={onSidebarNewChatInFolder}
           onMoveChat={onSidebarMoveChat}
+          onTogglePin={onSidebarTogglePin}
           onOpenPreferences={onSidebarOpenPreferences}
           focusSearch={searchFocus}
         />
@@ -1540,6 +1635,16 @@ export default function App() {
                       return (
                         <div key={m.id} className="msg user editing">
                           {m.images?.length ? <MessageImages ids={m.images} withText={false} /> : null}
+                          {m.files?.length ? (
+                            <div className="msg-files">
+                              {m.files.map((file, j) => (
+                                <span key={`${file.name}-${j}`} className="file-chip" title={file.name}>
+                                  <FileIcon />
+                                  <span className="file-chip-name">{file.name}</span>
+                                </span>
+                              ))}
+                            </div>
+                          ) : null}
                           <textarea
                             ref={editRef}
                             value={editText}
@@ -1557,7 +1662,7 @@ export default function App() {
                               aria-label="Send"
                               title={sendTitle}
                               onClick={submitEdit}
-                              disabled={!editText.trim() && !m.images?.length}
+                              disabled={!editText.trim() && !m.images?.length && !m.files?.length}
                             >
                               <SendIcon />
                             </button>
@@ -1574,6 +1679,7 @@ export default function App() {
                         generating={generating}
                         streaming={writingHere && i === messages.length - 1}
                         canRegenerate={firstUser >= 0 && i >= firstUser}
+                        canFork={!incognito}
                         thinkingView={settings.thinking}
                         showSpeed={settings.showSpeed}
                         onAction={onRowAction}

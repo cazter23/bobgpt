@@ -64,6 +64,15 @@ export function inertMarkdown(markdown: string): string {
   return out;
 }
 
+/** Returns a backtick fence strictly longer than any run of backticks in `text` (at least 3). */
+function safeFence(text: string): string {
+  let max = 2;
+  for (const m of text.matchAll(/`+/g)) {
+    if (m[0].length > max) max = m[0].length;
+  }
+  return '`'.repeat(max + 1);
+}
+
 /**
  * The chat as Markdown: its title, then each message under "You" or "Assistant". Hidden thinking is left out.
  * Images and raw HTML in the text are made harmless (see inertMarkdown).
@@ -73,7 +82,14 @@ export function chatToMarkdown(chat: Chat): string {
   for (const m of chat.messages) {
     const count = m.images?.length ?? 0;
     const note = count ? `*(${count} image${count === 1 ? '' : 's'} attached)*\n\n` : '';
-    parts.push(`## ${m.role === 'user' ? 'You' : 'Assistant'}\n\n${note}${inertMarkdown(m.content.trim())}`);
+    const files = (m.files ?? [])
+      .map((file) => {
+        const fence = safeFence(file.content);
+        return `[File: ${inertMarkdown(file.name)}]\n\n${fence}\n${file.content}\n${fence}`;
+      })
+      .join('\n\n');
+    const body = [files, inertMarkdown(m.content.trim())].filter(Boolean).join('\n\n');
+    parts.push(`## ${m.role === 'user' ? 'You' : 'Assistant'}\n\n${note}${body}`);
   }
   return parts.join('\n\n') + '\n';
 }

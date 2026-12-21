@@ -43,6 +43,9 @@ export default defineConfig({
     },
   },
   build: {
+    // Everything (including KaTeX and its fonts) is bundled locally, so the markdown chunk is larger than Vite's default
+    // warning threshold. It's still served from the app itself, never fetched from a CDN.
+    chunkSizeWarningLimit: 700,
     rollupOptions: {
       output: {
         // Keep heavy vendor libraries in their own cacheable chunks so app updates don't re-download them.
@@ -53,6 +56,7 @@ export default defineConfig({
             id.includes('react-markdown') ||
             id.includes('rehype-') ||
             id.includes('remark-') ||
+            id.includes('katex') ||
             id.includes('highlight.js') ||
             id.includes('lowlight') ||
             id.includes('unified') ||

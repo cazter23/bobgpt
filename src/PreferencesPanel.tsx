@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
+import { checkServer, listAvailableModels, offlineMessage, type ServerStatus } from './backend';
 import { DEFAULT_SETTINGS, defaultServerUrl, normalizeLocalUrl, type Colour, type Settings, type Style } from './settings';
 import { swatchBackground } from './theme';
 import { CODE_FONTS, TEXT_FONTS, TEXT_FONT_GROUPS, loadAllFonts, type CodeFont, type TextFont } from './fonts';
@@ -79,13 +80,24 @@ export default function PreferencesPanel({ settings, onChange, onClose, chatCoun
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [dataNote, setDataNote] = useState<string | null>(null);
   const [serverUrlDraft, setServerUrlDraft] = useState(settings.serverUrl);
+  const [testing, setTesting] = useState(false);
+  const [testResult, setTestResult] = useState<{ status: ServerStatus; text: string } | null>(null);
+  const testSeq = useRef(0);
   const fileInput = useRef<HTMLInputElement>(null);
   const panelRef = useRef<HTMLElement>(null);
   useDialogFocus(panelRef);
 
   useEffect(() => {
-    setServerUrlDraft(settings.serverUrl);
+    // Don't overwrite what is being typed when it already matches the saved URL (e.g. a partial valid port).
+    setServerUrlDraft((draft) => (normalizeLocalUrl(draft) === settings.serverUrl ? draft : settings.serverUrl));
   }, [settings.serverUrl]);
+
+  // A result is only about the backend and URL it was tested with, so clear and invalidate any in-flight check when either changes.
+  useEffect(() => {
+    testSeq.current++;
+    setTesting(false);
+    setTestResult(null);
+  }, [settings.backend, serverUrlDraft]);
 
   const serverUrlValid = normalizeLocalUrl(serverUrlDraft) !== null;
   const corsHint =
@@ -105,6 +117,35 @@ export default function PreferencesPanel({ settings, onChange, onClose, chatCoun
     setServerUrlDraft(raw);
     const normalized = normalizeLocalUrl(raw);
     if (normalized) set({ serverUrl: normalized });
+  }
+
+  async function testConnection() {
+    const normalized = normalizeLocalUrl(serverUrlDraft);
+    if (!normalized) return;
+    const seq = ++testSeq.current;
+    const backend = settings.backend;
+    setTesting(true);
+    setTestResult(null);
+    try {
+      const check = await checkServer(backend, normalized, settings.selectedModel);
+      if (seq !== testSeq.current) return;
+      if (check.status === 'offline') {
+        setTestResult({ status: 'offline', text: offlineMessage(backend, normalized) });
+      } else if (check.status === 'no-model' || !check.id) {
+        setTestResult({ status: 'no-model', text: 'Connected, but no models are loaded.' });
+      } else if (backend === 'lmstudio') {
+        setTestResult({ status: 'ready', text: `Connected · ${check.id}` });
+      } else {
+        const models = await listAvailableModels(backend, normalized);
+        if (seq !== testSeq.current) return;
+        const n = models.length;
+        setTestResult({ status: 'ready', text: `Connected · ${n} ${n === 1 ? 'model' : 'models'} available` });
+      }
+    } catch {
+      if (seq === testSeq.current) setTestResult({ status: 'offline', text: offlineMessage(backend, normalized) });
+    } finally {
+      if (seq === testSeq.current) setTesting(false);
+    }
   }
 
   async function restore(e: ChangeEvent<HTMLInputElement>) {
@@ -396,6 +437,21 @@ export default function PreferencesPanel({ settings, onChange, onClose, chatCoun
                   aria-invalid={!serverUrlValid}
                   disabled={busy}
                 />
+                <div className="server-test">
+                  <button
+                    className="secondary-button"
+                    onClick={testConnection}
+                    disabled={!serverUrlValid || busy || testing}
+                  >
+                    {testing ? 'Testing…' : 'Test connection'}
+                  </button>
+                  {testResult && (
+                    <span className="server-test-status" role="status">
+                      <span className={`dot ${testResult.status}`} />
+                      {testResult.text}
+                    </span>
+                  )}
+                </div>
                 {!serverUrlValid && (
                   <span className="hint">Only local URLs are allowed: http://localhost:&lt;port&gt; or http://127.0.0.1:&lt;port&gt;.</span>
                 )}

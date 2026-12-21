@@ -58,20 +58,24 @@ jobs:
             No Node.js or `npm install` required — download the binary for your OS and run it to open BobGPT in your browser at `http://localhost:5173`.
 
             ### Quick start
-            1. In **LM Studio**, open **Model Server** (or **Developer**), turn on **Enable CORS**, and start the server on port `1234`.
+            1. Start your local AI server with CORS enabled:
+               - **LM Studio:** open **Model Server** (or **Developer**), turn on **Enable CORS**, and start on port `1234`.
+               - **Ollama:** start with `OLLAMA_ORIGINS=*` on port `11434`, then select **Ollama** in **Preferences → General → Local server**.
+               - **Other local servers (`llama-server`, KoboldCpp, Jan, vLLM):** start with CORS enabled, then select **OpenAI-compatible** in **Preferences → General → Local server**.
             2. Download and run the file for your system:
                - **Windows:** `bobgpt-windows-amd64.exe` (double-click to launch)
                - **Linux:** `bobgpt-linux-amd64` (`chmod +x bobgpt-linux-amd64 && ./bobgpt-linux-amd64`)
                - **macOS (Apple Silicon):** `bobgpt-macos-arm64`
                - **macOS (Intel):** `bobgpt-macos-amd64`
-            3. Optional flags: `--port 8080` (or `BOBGPT_PORT=8080`) to pick a different fixed port, `--no-open` to start the server without opening a browser.
+            3. Optional flags: `--port 5174` (or `BOBGPT_PORT=5174`) to pick a different fixed port, `--no-open` to start the server without opening a browser.
 
             ### Highlights
-            - **5 visual styles** (*Default*, *Dot Grid*, *Brutalist*, *Frosted*, *Neon*), 9 colour themes + custom picker, Light/Dark/System, and bundled sans/serif/monospace fonts
-            - **Tabbed Preferences** (*Look*, *Text* with live preview, *General*)
-            - **LM Studio model loader & settings** with log-scaled **Context length slider** and live **memory-fit warning**
-            - **Organized sidebar** with date grouping (*Today*, *Yesterday*, *Previous 7 days*, *Older*), folders with counts and 1-click `+`, and **Move to folder** submenu
-            - **100% local & private** — strict CSP, bundled assets, incognito mode, image attachments, prompt queue, and JSON backup/restore
+            - **Multiple local AI backends:** works with **LM Studio**, **Ollama**, and generic **OpenAI-compatible** local servers, with a live **Test connection** button in **Preferences → General → Local server**
+            - **Text & code file attachments:** attach `.txt`, `.md`, `.json`, `.csv`, `.py`, `.ts`, etc. with any model via `+`, paste, or drag-and-drop (alongside images for vision models)
+            - **Offline LaTeX math rendering:** renders `$...$` and `$$...$$` equations locally with bundled KaTeX (zero external requests)
+            - **Fork & Pin chats:** branch any conversation from any message without losing the original, and pin important chats to a **Pinned** section at the top of the sidebar
+            - **5 visual styles & tabbed Preferences:** *Default*, *Dot Grid*, *Brutalist*, *Frosted*, *Neon*, 9 colour themes + custom picker, bundled fonts with live preview, **Reset appearance**, and saved storage size summary
+            - **Performance & launcher polish:** faster streaming Markdown, cached token counting, split vendor chunks, and safe port `5173` conflict detection in the single-file launcher
           files: |
             release/bobgpt-windows-amd64.exe
             release/bobgpt-linux-amd64

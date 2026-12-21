@@ -1,7 +1,7 @@
 import { Fragment, memo, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type PointerEvent } from 'react';
 import type { Chat, Folder, SidebarSize } from './storage';
 import { downloadChatMarkdown } from './export';
-import { ChevronIcon, CloseIcon, DownloadIcon, EditIcon, FolderIcon, FolderPlusIcon, PlusIcon, SearchIcon, SlidersIcon, TrashIcon } from './icons';
+import { ChevronIcon, CloseIcon, DownloadIcon, EditIcon, FolderIcon, FolderPlusIcon, PinIcon, PlusIcon, SearchIcon, SlidersIcon, TrashIcon } from './icons';
 import { searchChats, searchTerms, splitMatches } from './search';
 import RowMenu, { type MenuItem } from './RowMenu';
 import ConfirmDialog from './ConfirmDialog';
@@ -56,6 +56,7 @@ type Props = {
   onDeleteFolder: (id: string) => void;
   onNewChatInFolder: (id: string) => void; // an empty new chat that will be saved in this folder
   onMoveChat: (chatId: string, folderId: string | null) => void;
+  onTogglePin: (chatId: string) => void;
   onOpenPreferences: () => void;
   focusSearch: number; // goes up when Ctrl+K is pressed
 };
@@ -122,7 +123,9 @@ export default memo(function Sidebar(props: Props) {
   }
 
   const folderIds = new Set(folders.map((f) => f.id));
-  const unfiled = chats.filter((c) => !c.folderId || !folderIds.has(c.folderId));
+  const pinnedChats = chats.filter((c) => c.pinned === true);
+  const unpinnedChats = chats.filter((c) => c.pinned !== true);
+  const unfiled = unpinnedChats.filter((c) => !c.folderId || !folderIds.has(c.folderId));
   const dateGroups = groupByDate(unfiled);
 
   function chatRow(chat: Chat) {
@@ -140,6 +143,7 @@ export default memo(function Sidebar(props: Props) {
         onOpen={() => props.onOpen(chat.id)}
         onRename={(title) => props.onRename(chat.id, title)}
         onMove={(folderId) => props.onMoveChat(chat.id, folderId)}
+        onTogglePin={() => props.onTogglePin(chat.id)}
         onDelete={() => props.onDelete(chat.id)}
         onDragStart={() => setDraggedChat(chat.id)}
         onDragEnd={() => {
@@ -212,9 +216,15 @@ export default memo(function Sidebar(props: Props) {
               className={`chat-list${locked ? ' locked' : ''}${dropOver === 'root' ? ' drop-over' : ''}`}
               {...dropTarget(null)}
             >
+              {pinnedChats.length > 0 && (
+                <>
+                  <li className="sidebar-label" aria-hidden="true">Pinned</li>
+                  {pinnedChats.map(chatRow)}
+                </>
+              )}
               {folders.length > 0 && <li className="sidebar-label" aria-hidden="true">Folders</li>}
               {folders.map((folder) => {
-                const folderChats = chats.filter((c) => c.folderId === folder.id);
+                const folderChats = unpinnedChats.filter((c) => c.folderId === folder.id);
                 return (
                   <li key={folder.id} className={`folder${dropOver === folder.id ? ' drop-over' : ''}`} {...dropTarget(folder.id)}>
                     <FolderHeader
@@ -245,7 +255,7 @@ export default memo(function Sidebar(props: Props) {
                   {group.chats.map(chatRow)}
                 </Fragment>
               ))}
-              {folders.length === 0 && unfiled.length === 0 && (
+              {folders.length === 0 && unfiled.length === 0 && pinnedChats.length === 0 && (
                 <li className="sidebar-empty">No saved chats yet</li>
               )}
             </ul>
@@ -321,6 +331,8 @@ function RowActions(props: {
   kind: 'chat' | 'folder';
   onRename: () => void;
   onExport?: () => void;
+  onTogglePin?: () => void;
+  pinned?: boolean;
   onNewChat?: () => void; // folders: start a new chat inside it
   newChatDisabled?: boolean; // while an incognito chat is being written, as the New chat button is
   moveItems?: MenuItem[]; // chats: move into/out of folders
@@ -332,6 +344,9 @@ function RowActions(props: {
   const items: MenuItem[] = [
     ...(props.onNewChat ? [{ label: 'New chat in folder', icon: <PlusIcon />, onSelect: props.onNewChat, disabled: props.newChatDisabled }] : []),
     { label: 'Rename', icon: <EditIcon />, onSelect: props.onRename },
+    ...(props.onTogglePin
+      ? [{ label: props.pinned ? 'Unpin' : 'Pin', icon: <PinIcon />, onSelect: props.onTogglePin }]
+      : []),
     ...(props.onExport ? [{ label: 'Export as Markdown', icon: <DownloadIcon />, onSelect: props.onExport }] : []),
     ...(props.moveItems ?? []),
     // returnFocus: back to ⋯, so that's where the focus goes again if the panel is cancelled
@@ -379,12 +394,13 @@ type RowProps = {
   onOpen: () => void;
   onRename: (title: string) => void;
   onMove: (folderId: string | null) => void;
+  onTogglePin: () => void;
   onDelete: () => void;
   onDragStart: () => void;
   onDragEnd: () => void;
 };
 
-function ChatRow({ chat, folders, currentFolderId, active, locked, writing, dragged, onOpen, onRename, onMove, onDelete, onDragStart, onDragEnd }: RowProps) {
+function ChatRow({ chat, folders, currentFolderId, active, locked, writing, dragged, onOpen, onRename, onMove, onTogglePin, onDelete, onDragStart, onDragEnd }: RowProps) {
   const rename = useRename(chat.title, onRename, 'Chat name');
 
   const otherFolders = folders.filter((f) => f.id !== currentFolderId);
@@ -442,11 +458,18 @@ function ChatRow({ chat, folders, currentFolderId, active, locked, writing, drag
           {writing && <span className="writing-dot" role="img" aria-label="Writing a reply" title="Writing a reply" />}
         </button>
       )}
+      {chat.pinned === true && !rename.renaming && (
+        <span className="chat-pin" aria-hidden="true" title="Pinned">
+          <PinIcon />
+        </span>
+      )}
       {!rename.renaming && (
         <RowActions
           name={chat.title}
           kind="chat"
           onRename={rename.start}
+          onTogglePin={onTogglePin}
+          pinned={chat.pinned === true}
           onExport={() => downloadChatMarkdown(chat)}
           moveItems={moveItems}
           onDelete={onDelete}

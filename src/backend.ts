@@ -29,12 +29,20 @@ export function backendLabel(backend: Backend): string {
 }
 
 export function offlineMessage(backend: Backend, serverUrl: string): string {
-  if (backend === 'ollama') return `Can't reach Ollama at ${serverUrl}. Start Ollama and allow CORS (set OLLAMA_ORIGINS=*).`;
-  if (backend === 'openai') return `Can't reach the local server at ${serverUrl}. Make sure it is running with CORS enabled.`;
-  if (serverUrl !== 'http://127.0.0.1:1234') {
-    return `Can't reach LM Studio at ${serverUrl}. Start its server there and enable CORS.`;
+  if (backend === 'ollama') {
+    return `Can't reach Ollama at ${serverUrl}. Is Ollama running with CORS enabled (OLLAMA_ORIGINS=*)?`;
   }
-  return "Can't reach LM Studio. Start its server on port 1234 and enable CORS.";
+  if (backend === 'openai') return `Can't reach the local server at ${serverUrl}. Is it running with CORS enabled?`;
+  if (serverUrl !== 'http://127.0.0.1:1234') {
+    return `Can't reach LM Studio at ${serverUrl}. Is its server running there with CORS enabled?`;
+  }
+  return "Can't reach LM Studio. Is its server running on port 1234 with CORS enabled?";
+}
+
+export function listModelsErrorMessage(backend: Backend): string {
+  if (backend === 'ollama') return "Couldn't get the model list. Is Ollama running?";
+  if (backend === 'openai') return "Couldn't get the model list. Is your local server running?";
+  return "Couldn't get the model list. Is LM Studio's server running?";
 }
 
 export function noModelMessage(backend: Backend): string {

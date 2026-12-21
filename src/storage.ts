@@ -7,6 +7,7 @@ export type Chat = {
   messages: ChatMessage[];
   updatedAt: number;
   folderId?: string | null; // which folder it sits in; none = the main list
+  pinned?: boolean; // shown at the top of the sidebar
 };
 
 export type Folder = {
@@ -39,6 +40,14 @@ export function cleanMessage(value: unknown, hasImage: (id: string) => boolean =
   const out: ChatMessage = { id: isString(m.id) && m.id ? m.id : crypto.randomUUID(), role: m.role, content: m.content };
   const ids = Array.isArray(m.images) ? m.images.filter((id): id is string => isString(id) && hasImage(id)) : [];
   if (m.role === 'user' && ids.length) out.images = ids;
+  const files = Array.isArray(m.files)
+    ? m.files.flatMap((file) => {
+        if (!file || typeof file !== 'object') return [];
+        const f = file as Record<string, unknown>;
+        return isString(f.name) && isString(f.content) ? [{ name: f.name, content: f.content }] : [];
+      })
+    : [];
+  if (m.role === 'user' && files.length) out.files = files;
   if (m.trimmed === true) out.trimmed = true;
   if (isString(m.thinking) && m.thinking) out.thinking = m.thinking;
   if (typeof m.thoughtSeconds === 'number') out.thoughtSeconds = m.thoughtSeconds;
@@ -72,6 +81,7 @@ export function cleanChat(
     messages,
     updatedAt: typeof c.updatedAt === 'number' && Number.isFinite(c.updatedAt) ? c.updatedAt : Date.now(),
     folderId: isString(c.folderId) && (check.hasFolder?.(c.folderId) ?? true) ? c.folderId : null,
+    ...(c.pinned === true ? { pinned: true } : {}),
   };
 }
 

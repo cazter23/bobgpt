@@ -13,7 +13,7 @@ import {
   type ModelOption,
 } from './lmstudio';
 import { AlertIcon, CheckIcon, ChevronDownIcon, EjectIcon, SpinnerIcon, TrashIcon } from './icons';
-import { listAvailableModels, offlineMessage } from './backend';
+import { listAvailableModels, listModelsErrorMessage } from './backend';
 import type { Backend, ModelLoadSettings, Settings } from './settings';
 
 type Props = {
@@ -74,11 +74,11 @@ export default function ModelPicker({ dot, label, mono, loading,
     if (backend === 'lmstudio') {
       Promise.all([listChatModels(serverUrl), listLoaded(serverUrl)])
         .then(([models, loaded]) => !cancelled && setChoices({ models, loaded }))
-        .catch(() => !cancelled && setProblem("Couldn't get the model list. Is LM Studio's server running?"));
+        .catch(() => !cancelled && setProblem(listModelsErrorMessage(backend)));
     } else {
       listAvailableModels(backend, serverUrl)
         .then((models) => !cancelled && setChoices({ models, loaded: [] }))
-        .catch(() => !cancelled && setProblem(offlineMessage(backend, serverUrl)));
+        .catch(() => !cancelled && setProblem(listModelsErrorMessage(backend)));
     }
     return () => {
       cancelled = true;

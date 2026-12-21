@@ -28,4 +28,24 @@ describe('chatsInSidebarOrder', () => {
   it('is empty when there are no chats', () => {
     expect(chatsInSidebarOrder([], [folder('f')])).toEqual([]);
   });
+
+  it('puts pinned chats first, including ones in folders or collapsed folders', () => {
+    const chats = [
+      c('loose'),
+      c('w1', 'work'),
+      c('pinnedLoose'),
+      c('pinnedFolder', 'work'),
+      c('pinnedHidden', 'closed'),
+    ];
+    chats[2].pinned = true;
+    chats[3].pinned = true;
+    chats[4].pinned = true;
+    expect(ids(chatsInSidebarOrder(chats, [folder('closed', true), folder('work')]))).toEqual([
+      'pinnedLoose',
+      'pinnedFolder',
+      'pinnedHidden',
+      'w1',
+      'loose',
+    ]);
+  });
 });

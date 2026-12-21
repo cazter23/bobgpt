@@ -247,3 +247,37 @@ export function DotsIcon() {
     </svg>
   );
 }
+
+/** A sheet of paper with lines: an attached text or code file. */
+export function FileIcon() {
+  return (
+    <svg {...base}>
+      <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+      <path d="M14 3v5h5" />
+      <path d="M9 13h6M9 17h4" />
+    </svg>
+  );
+}
+
+/** A branching line with dots: fork a chat from here. */
+export function ForkIcon() {
+  return (
+    <svg {...base}>
+      <circle cx="6" cy="5" r="2" />
+      <circle cx="18" cy="5" r="2" />
+      <circle cx="12" cy="19" r="2" />
+      <path d="M6 7v3a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7" />
+      <path d="M12 12v5" />
+    </svg>
+  );
+}
+
+/** A pushpin: pin a chat to the top of the sidebar. */
+export function PinIcon() {
+  return (
+    <svg {...base}>
+      <path d="M9 4h6l-1 5 3 3H7l3-3z" />
+      <path d="M12 12v8" />
+    </svg>
+  );
+}

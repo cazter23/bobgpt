@@ -1,57 +1,61 @@
 # BobGPT
 
-A fast, private chat app for local AI models running in [LM Studio](https://lmstudio.ai/).
+A fast, private chat app for local AI models running on your own computer — works with [**LM Studio**](https://lmstudio.ai/), [**Ollama**](https://ollama.com/), and other local OpenAI-compatible servers (`llama.cpp` / `llama-server`, KoboldCpp, Jan, vLLM).
 
-Everything stays on your machine — your chats, images, fonts, and themes never touch the internet. LM Studio runs the models in the background; BobGPT gives you a clean, customizable interface to talk to them.
+Everything stays on your machine — your chats, files, images, fonts, math rendering, and themes never touch the internet. Your local AI server runs the models in the background; BobGPT gives you a clean, customizable interface to talk to them.
 
 ---
 
 ## What you can do
 
+### Use your favourite local AI server
+Open **Preferences → General → Local server** to switch between:
+- **LM Studio** *(default, port `1234`)* — full model management right inside BobGPT: switch, load, reload, or eject downloaded models, tune **Context length** (with a smooth slider and live memory-fit warning), **GPU offload**, and **Keep model in memory**.
+- **Ollama** *(port `11434`)* — pick from your downloaded Ollama models, see context size and vision support, and eject models from memory.
+- **OpenAI-compatible local servers** *(e.g. `llama-server`, KoboldCpp, Jan, vLLM on port `8080` or any custom local port)* — list models and chat seamlessly.
+- Click **Test connection** right in Preferences to verify your server and CORS setup without leaving the menu.
+
 ### Make it look and feel yours
 Open **Preferences** at the bottom-left of the sidebar to customize the app across three tabs (**Look**, **Text**, **General**):
 - **5 distinct styles:** *Default*, *Dot Grid*, *Brutalist*, *Frosted*, and *Neon* — each with its own layout, surfaces, and message feel.
-- **Colours & themes:** Light, Dark, or follow your system, paired with *Twilight*, 6 colour themes, *Graphite*, *Plain*, or any custom colour you pick.
+- **Colours & themes:** Light, Dark, or follow your system, paired with *Twilight*, 6 colour themes, *Graphite*, *Plain*, or any custom colour you pick — plus one-click **Reset appearance**.
 - **Typography:** Pick independent **Text** and **Code** fonts from bundled sans-serif, serif, casual, and monospace fonts — plus text size and line spacing with a live preview card.
 
-### Load and tune models without leaving the app
-- Click the model name in the top bar to switch, load, or eject downloaded LM Studio models.
-- Adjust **Context length** (with a smooth slider and exact number box), **GPU offload**, and **Keep model in memory** — either when loading a model or later in **Settings** (gear icon). Settings are remembered per model.
-- **Memory check:** Before you load or reload a model, BobGPT asks LM Studio for a live memory estimate and warns you if the chosen context length may not fit on your machine.
-- Tune **System prompt**, **Temperature**, **Max response length**, and **Context overflow** (*Truncate middle*, *Rolling window*, or *Stop at limit*).
-
 ### Stay organized
+- **Pin chats:** Pin important threads (**⋯ → Pin**) to a dedicated **Pinned** section at the top of the sidebar so they never get buried.
 - **Date-grouped chats:** Unfiled chats are automatically grouped into *Today*, *Yesterday*, *Previous 7 days*, and *Older*.
 - **Folders:** Create folders from the sidebar, start a chat directly inside a folder with its `+` button, and organize chats by dragging them or using **⋯ → Move to folder**.
+- **Fork conversations:** Click the **Fork** button on any message to branch a chat from that point into a new thread without losing the original.
 - **Instant search:** Search across chat titles and every message you and the model wrote, with highlighted snippets that jump straight to the match.
-- **Export & backups:** Export any chat as Markdown (**⋯ → Export as Markdown**), or back up and restore all your chats, folders, and images from **Preferences → General**.
+- **Export & backups:** Export any chat as Markdown (**⋯ → Export as Markdown**), or see your saved chat count/storage size and back up or restore everything from **Preferences → General**.
 
 ### Smooth, uninterrupted chatting
+- **Attach files & images:** Attach text and code files (`.txt`, `.md`, `.json`, `.csv`, `.py`, `.ts`, etc.) with **any** model via `+`, paste (`Ctrl+V`), or drag-and-drop. With a vision-capable model loaded, attach images the exact same way.
+- **Math & code formatting:** Full syntax-highlighted code blocks with one-click copy and offline LaTeX math rendering (`$...$` and `$$...$$`).
+- **Model settings:** Click the gear icon in the top bar to tune **System prompt**, **Temperature**, **Max response length**, **Context overflow** (*Truncate middle*, *Rolling window*, or *Stop at limit*), and LM Studio load settings.
 - **Read at your own pace:** Scroll up while a reply is streaming and the page stays put; jump back down whenever you're ready.
-- **Multitask mid-reply:** Open or rename other chats while a reply is still generating (a pulsing dot marks the active chat).
-- **Message queue:** Send follow-up messages while the model is still replying — they line up above the input box and send one at a time.
-- **Vision & images:** With a vision-capable model loaded, attach images via `+`, paste (`Ctrl+V`), or drag-and-drop.
-- **Reasoning models:** Collapse, expand, or hide `<think>` blocks from reasoning models in **Preferences → General**.
+- **Multitask mid-reply & queue follow-ups:** Open or rename other chats while a reply is generating, or queue follow-up messages that send automatically one at a time.
+- **Reasoning models:** Collapse, expand, or hide `<think>` blocks in **Preferences → General**.
 - **Incognito chats:** Click the ghost icon in the top bar for a temporary chat that is never saved and disappears when you leave it.
 
 ---
 
 ## Getting started
 
-### 1. One-time setup in LM Studio
-1. Open **LM Studio** and go to **Model Server** in the left sidebar *(called **Developer** in older versions)*.
-2. In the server settings, turn on **Enable CORS** so the browser can talk to LM Studio locally.
-3. Turn the server **On** (keep the port at **1234**).
+### 1. Start your local AI server (one-time CORS setup)
+- **LM Studio:** Open **Model Server** *(or **Developer** in older versions)*, turn on **Enable CORS**, and start the server on port **1234**.
+- **Ollama:** Start Ollama with `OLLAMA_ORIGINS=*` (or `OLLAMA_ORIGINS=http://localhost:5173`) so your browser can connect locally on port **11434**, then pick **Ollama** in **Preferences → General → Local server**.
+- **Other local servers (`llama-server`, KoboldCpp, Jan, vLLM):** Start your server with CORS enabled, then pick **OpenAI-compatible** and enter its `http://127.0.0.1:<port>` address in **Preferences → General → Local server**.
 
 ### 2. Launch BobGPT
 
 #### Option A — Single-file download (easiest, no Node.js required)
-1. Download the binary for your system from the [**Releases**](https://github.com/cazter23/bobgpt/releases/latest) page:
+1. Download the file for your system from the [**Releases**](https://github.com/cazter23/bobgpt/releases/latest) page:
    - **Windows:** `bobgpt-windows-amd64.exe` — double-click to launch
    - **Linux:** `bobgpt-linux-amd64` — run `chmod +x bobgpt-linux-amd64 && ./bobgpt-linux-amd64`
    - **macOS:** `bobgpt-macos-arm64` (Apple Silicon) or `bobgpt-macos-amd64` (Intel)
 2. Your browser opens automatically to `http://localhost:5173`. Keep the window open while chatting (press `Ctrl+C` to stop).
-3. Optional flags: `--port 8080` (or `BOBGPT_PORT=8080`) to use a different fixed port, `--no-open` to start the server without opening a browser.
+3. If another app is already using port `5173`, BobGPT will let you know instead of clashing — you can close that app or run BobGPT on another port with `--port 5174` (or `BOBGPT_PORT=5174`). Pass `--no-open` to start the server without opening a browser tab.
 
 #### Option B — Run from source (with Node.js)
 
@@ -69,7 +73,7 @@ npm install
 
 #### Linux (including Bazzite)
 Everything lives in your home folder, so it works cleanly on immutable systems like Bazzite:
-1. Install Node.js (e.g. `brew install node` on Bazzite, or via your package manager / `nvm`) and the LM Studio Linux AppImage (on Bazzite, Gear Lever from Flathub manages updates and menu entries).
+1. Install Node.js (e.g. `brew install node` on Bazzite, or via your package manager / `nvm`) and your local AI server (such as LM Studio or Ollama).
 2. Run `npm install` and then `./install-linux.sh` to add **BobGPT** to your app menu and start the server at login (`./install-linux.sh no-autostart` for the menu entry only, or `./install-linux.sh remove` to uninstall).
 3. Launch with **`./start-bobgpt.sh`** (or from your app menu) and stop with **`./stop-bobgpt.sh`** (or right-click the app menu entry → *Stop BobGPT's server*). Edit `BOBGPT_BROWSER` near the top of `start-bobgpt.sh` to pick `firefox`, `chrome`, `chromium`, or `default`.
 
@@ -99,17 +103,5 @@ Run `npm run app` and open http://localhost:5173.
 
 ## Privacy & accessibility
 
-- **100% local:** A strict Content Security Policy prevents the page from loading anything from the internet. All fonts are bundled, and chats/images are stored only in your browser (`localStorage` and `IndexedDB`). Clearing site data or switching browsers will not carry chats over — use **Back up chats** in Preferences to move them.
+- **100% local:** A strict Content Security Policy prevents the page from talking to the internet — it can only connect to itself and local AI servers on `localhost` / `127.0.0.1`. All fonts and math stylesheets are bundled, and chats/images stay only in your browser. Clearing site data or switching browsers won't carry chats over — use **Back up chats** in Preferences to move them.
 - **Reduced motion:** If you turn off animations in your OS accessibility settings, BobGPT disables sliding, fading, and bouncing animations while keeping essential loading and search-match indicators.
-
----
-
-## For developers
-
-```bash
-npm run dev     # Start the Vite dev server on http://localhost:5173
-npm test        # Run the Vitest suite (uses a mock LM Studio server, no GPU needed)
-npm run check   # Type-check (tsc), run all tests, and build production dist/
-```
-
-> Both `npm run dev` and the launcher scripts use port `5173` (where your saved chats live). Stop the background server (`stop-bobgpt.bat` / `./stop-bobgpt.sh`) before starting `npm run dev` so Vite stays on port `5173`.

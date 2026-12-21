@@ -9,6 +9,7 @@ export type ChatMessage = {
   role: Role;
   content: string;
   images?: string[]; // on one of your messages: ids of attached images (the images themselves are in images.ts)
+  files?: { name: string; content: string }[]; // on one of your messages: attached text/code files, sent as text
   trimmed?: boolean; // on a reply: older messages were left out of what the model saw
   thinking?: string; // on a reply from a reasoning model: what it thought first (never sent back to the model)
   thoughtSeconds?: number; // how long that took
@@ -66,12 +67,23 @@ export async function getLoadedModel(baseUrl = LMSTUDIO_URL): Promise<string | n
 /** A message's content as the model gets it: plain text, or images and text as OpenAI-compatible parts. */
 type SentContent = string | ({ type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } })[];
 
+/** Attached files, as fenced blocks with their names, so the model sees both. */
+function fileBlocks(m: ChatMessage): string {
+  return (m.files ?? []).map((file) => `[File: ${file.name}]\n\`\`\`\n${file.content}\n\`\`\``).join('\n\n');
+}
+
+/** The text the model gets for a message: any attached files first, then what was typed. */
+function sentText(m: ChatMessage): string {
+  return [fileBlocks(m), m.content].filter(Boolean).join('\n\n');
+}
+
 function sentContent(m: ChatMessage, images: ReadonlyMap<string, string>): SentContent {
+  const text = sentText(m);
   const urls = (m.images ?? []).map((id) => images.get(id)).filter((url): url is string => !!url);
-  if (urls.length === 0) return m.content;
+  if (urls.length === 0) return text;
   return [
     ...urls.map((url) => ({ type: 'image_url' as const, image_url: { url } })),
-    ...(m.content ? [{ type: 'text' as const, text: m.content }] : []),
+    ...(text ? [{ type: 'text' as const, text }] : []),
   ];
 }
 

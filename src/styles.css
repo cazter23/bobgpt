@@ -144,6 +144,22 @@ body {
   overflow-wrap: anywhere;
 }
 
+/* Offline KaTeX math in replies: long equations scroll rather than overflowing the chat */
+.msg .katex-display { overflow-x: auto; overflow-y: hidden; padding: 4px 0; }
+
+/* Text/code files attached to one of your messages, shown as compact chips above its text */
+.msg-files { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+.msg.user.editing .msg-files { margin: 0 0 8px; }
+.file-chip {
+  display: inline-flex; align-items: center; gap: 5px;
+  max-width: 100%; padding: 3px 8px;
+  border: 1px solid var(--border); border-radius: 8px;
+  background: var(--subtle); color: var(--text);
+  font-size: 12px; line-height: 1.4; white-space: nowrap;
+}
+.file-chip svg { width: 14px; height: 14px; flex: none; color: var(--muted); }
+.file-chip-name { overflow: hidden; text-overflow: ellipsis; }
+
 .msg.assistant { overflow-wrap: anywhere; }
 .msg .content > :first-child { margin-top: 0; }
 .msg .content > :last-child { margin-bottom: 0; }
@@ -350,6 +366,12 @@ body {
   content: ''; position: absolute; left: 0; top: 8px; bottom: 8px; width: 3px; border-radius: 3px;
   background: linear-gradient(180deg, var(--accent-1), var(--accent-2));
 }
+/* Subtle pushpin on a chat pinned to the top of the sidebar */
+.chat-pin {
+  display: flex; align-items: center; justify-content: center;
+  flex: none; width: 18px; color: var(--accent-1); opacity: 0.7;
+}
+.chat-pin svg { width: 13px; height: 13px; }
 .chat-title {
   flex: 1; min-width: 0;
   padding: 8px 10px;
@@ -752,6 +774,10 @@ body::before {
 .secondary-button:hover:not(:disabled) { background: var(--subtle); }
 .secondary-button:disabled { opacity: 0.5; cursor: default; }
 .secondary-button.danger { color: var(--danger); }
+/* Preferences → General → Local server: "Test connection" with an inline status */
+.server-test { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+.server-test .secondary-button { padding: 6px 10px; font-size: 13px; }
+.server-test-status { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
 .confirm-inline { display: flex; flex-direction: column; gap: 10px; }
 .confirm-inline p { margin: 0; font-size: 13px; }
 .msg-meta { margin: 2px 0 0; color: var(--muted); font: 12px var(--font-mono); }
@@ -987,6 +1013,17 @@ body::before {
 }
 .inputbox .attachment-remove:hover { background: var(--surface); color: var(--danger); }
 .attachment-remove svg { width: 12px; height: 12px; }
+.file-attachment {
+  display: flex; align-items: center; gap: 6px;
+  max-width: 220px; padding: 4px 4px 4px 10px;
+  border: 1px solid var(--border); border-radius: 10px;
+  background: var(--subtle); color: var(--text);
+  font-size: 13px;
+}
+.file-attachment > svg { width: 16px; height: 16px; flex: none; color: var(--muted); }
+.file-attachment-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.inputbox .file-attachment .attachment-remove { position: static; flex: none; width: 22px; height: 22px; border: none; background: transparent; }
+.inputbox .file-attachment .attachment-remove:hover { background: var(--subtle); color: var(--danger); }
 
 .msg-images { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; margin: 4px 0; }
 .msg-images.with-text { margin-bottom: 8px; }

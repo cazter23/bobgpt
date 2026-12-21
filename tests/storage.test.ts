@@ -43,6 +43,20 @@ describe('cleanMessage', () => {
     expect(m).not.toHaveProperty('surprise');
     expect(m).not.toHaveProperty('thinking');
   });
+
+  it('keeps valid files on your own messages only', async () => {
+    const { cleanMessage } = await fresh();
+    const files = [
+      { name: 'notes.txt', content: 'hello' },
+      { name: 'bad.txt', content: 5 },
+      null,
+    ];
+    expect(cleanMessage({ role: 'user', content: 'see attached', files })!.files).toEqual([
+      { name: 'notes.txt', content: 'hello' },
+    ]);
+    expect(cleanMessage({ role: 'assistant', content: 'x', files: [{ name: 'a.txt', content: 'a' }] })!.files).toBeUndefined();
+    expect(cleanMessage({ role: 'user', content: 'x', files: [] })!.files).toBeUndefined();
+  });
 });
 
 describe('cleanChat', () => {
@@ -82,6 +96,14 @@ describe('cleanChat', () => {
     const { cleanChat } = await fresh();
     expect(typeof cleanChat({ ...goodChat, updatedAt: 'soon' })!.updatedAt).toBe('number');
     expect(Number.isFinite(cleanChat({ ...goodChat, updatedAt: Infinity })!.updatedAt)).toBe(true);
+  });
+
+  it('keeps pinned only when it is true', async () => {
+    const { cleanChat } = await fresh();
+    expect(cleanChat({ ...goodChat, pinned: true })!.pinned).toBe(true);
+    expect(cleanChat({ ...goodChat, pinned: false })!.pinned).toBeUndefined();
+    expect(cleanChat({ ...goodChat, pinned: 'yes' })!.pinned).toBeUndefined();
+    expect(cleanChat(goodChat)!.pinned).toBeUndefined();
   });
 });
 

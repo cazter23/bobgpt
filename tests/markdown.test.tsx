@@ -96,4 +96,10 @@ describe('a reply', () => {
       expect(a.getAttribute('target')).toBeNull();
     }
   });
+
+  it('renders inline and display math with KaTeX, offline', () => {
+    const el = show('Euler: $e^{i\\pi}+1=0$\n\n$$\n\\int_0^1 x^2\\,dx = \\frac{1}{3}\n$$');
+    expect(el.querySelectorAll('.katex').length).toBeGreaterThanOrEqual(2);
+    expect(el.querySelector('.katex-display')).not.toBeNull();
+  });
 });

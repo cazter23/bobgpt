@@ -1338,3 +1338,168 @@ describe('scrolling while a reply is being written', () => {
     expect(s.view.top).toBe(s.bottom());
   });
 });
+
+describe('attaching text and code files', () => {
+  it('reads .txt and .ts files on a non-vision model and sends them with the message', async () => {
+    start();
+    await screen.findByRole('button', { name: /test-model/i });
+
+    const attach = screen.getByRole('button', { name: 'Attach files' });
+    expect(attach.getAttribute('aria-disabled')).toBeNull();
+    const input = document.querySelector('.inputbox input[type="file"]') as HTMLInputElement;
+    expect(input.accept).toContain('.txt');
+    expect(input.accept).toContain('.ts');
+
+    const files = [
+      new File(['hello file'], 'notes.txt', { type: 'text/plain' }),
+      new File(['const x = 1;'], 'app.ts', { type: '' }),
+    ];
+    fireEvent.change(input, { target: { files } });
+    await waitFor(() => expect(document.querySelectorAll('.file-attachment')).toHaveLength(2));
+    expect(screen.getByText('notes.txt')).toBeTruthy();
+    expect(screen.getByText('app.ts')).toBeTruthy();
+
+    await send('see attached');
+    await requestArrives(1);
+    const sent = lastUserText(server.replies[0]);
+    expect(sent).toContain('[File: notes.txt]\n```\nhello file\n```');
+    expect(sent).toContain('[File: app.ts]\n```\nconst x = 1;\n```');
+    expect(sent).toContain('see attached');
+
+    await waitFor(() => expect(document.querySelectorAll('.msg.user .file-chip')).toHaveLength(2));
+    expect(document.querySelector('.msg.user .file-chip')?.textContent).toContain('notes.txt');
+    await waitFor(() => {
+      const saved = JSON.parse(localStorage.getItem('homegpt-chats')!)[0];
+      expect(saved.messages[0].files).toEqual([
+        { name: 'notes.txt', content: 'hello file' },
+        { name: 'app.ts', content: 'const x = 1;' },
+      ]);
+    });
+
+    server.replies[0].say('got them');
+    server.replies[0].finish();
+    expect(await screen.findByText('got them')).toBeTruthy();
+  });
+});
+
+describe('forking a chat', () => {
+  it('copies the messages up to the clicked one with fresh ids, a (fork) title, its folder and no pin', async () => {
+    const original = chat('Original', [userMsg('q1'), bot('a1'), userMsg('q2'), bot('a2')], {
+      id: 'orig',
+      folderId: 'work',
+      pinned: true,
+      updatedAt: 10,
+    });
+    localStorage.setItem('homegpt-folders', JSON.stringify([{ id: 'work', name: 'Work', collapsed: false }]));
+    start({ chats: [original] });
+    await typist.click(await screen.findByText('Original'));
+    await screen.findByText('a2');
+
+    const forkButtons = screen.getAllByRole('button', { name: 'Fork chat' });
+    await typist.click(forkButtons[1]); // the reply a1: fork up to it
+    await waitFor(() => expect(document.querySelector('.topbar-title')?.textContent).toBe('Original (fork)'));
+
+    const saved = () => JSON.parse(localStorage.getItem('homegpt-chats')!);
+    await waitFor(() => expect(saved().some((c: { title: string; id: string }) => c.id !== 'orig' && c.title === 'Original (fork)')).toBe(true));
+    const fork = saved().find((c: { id: string }) => c.id !== 'orig');
+    expect(fork.messages.map((m: { role: string; content: string }) => [m.role, m.content])).toEqual([
+      ['user', 'q1'],
+      ['assistant', 'a1'],
+    ]);
+    const originalIds = new Set(original.messages.map((m) => m.id));
+    expect(fork.messages.every((m: { id: string }) => !originalIds.has(m.id))).toBe(true);
+    expect(new Set(fork.messages.map((m: { id: string }) => m.id)).size).toBe(2);
+    expect(fork.folderId).toBe('work');
+    expect(fork.pinned).toBeUndefined();
+    expect(fork.updatedAt).toBeGreaterThan(10);
+
+    // Forking a fork doesn't stack "(fork)" in the title.
+    await typist.click(screen.getAllByRole('button', { name: 'Fork chat' })[0]);
+    await waitFor(() => expect(saved().filter((c: { title: string }) => c.title === 'Original (fork)')).toHaveLength(2));
+    expect(saved().every((c: { title: string }) => !c.title.includes('(fork) (fork)'))).toBe(true);
+  });
+
+  it('is not offered in incognito chats', async () => {
+    start();
+    await typist.click(button('Incognito chat'));
+    await send('secret');
+    await requestArrives(1);
+    server.replies[0].say('shh');
+    server.replies[0].finish();
+    await screen.findByText('shh');
+    expect(screen.queryByRole('button', { name: 'Fork chat' })).toBeNull();
+  });
+});
+
+describe('pinning chats', () => {
+  const first = chat('First', [userMsg('a'), bot('reply first')], { id: 'first', updatedAt: 2 });
+  const second = chat('Second', [userMsg('b'), bot('reply second')], { id: 'second', updatedAt: 1 });
+
+  it('pins a chat into a Pinned section at the top without changing its updatedAt, and unpins it', async () => {
+    start({ chats: [first, second] });
+    await screen.findByText('Second');
+    const saved = () => JSON.parse(localStorage.getItem('homegpt-chats')!);
+    const list = () => document.querySelector('.chat-list')!;
+
+    await typist.click(screen.getByRole('button', { name: 'Options for chat "Second"' }));
+    await typist.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: 'Pin' }));
+
+    await waitFor(() => expect(document.querySelector('.sidebar-label')?.textContent).toBe('Pinned'));
+    expect([...list().querySelectorAll('.chat-title')].map((e) => e.textContent)).toEqual(['Second', 'First']);
+    expect(document.querySelector('.chat-row .chat-pin')).not.toBeNull();
+    await waitFor(() => expect(saved().find((c: { id: string }) => c.id === 'second').pinned).toBe(true));
+    expect(saved().find((c: { id: string }) => c.id === 'second').updatedAt).toBe(1);
+
+    await typist.click(screen.getByRole('button', { name: 'Options for chat "Second"' }));
+    await typist.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: 'Unpin' }));
+    await waitFor(() => expect(document.querySelector('.chat-pin')).toBeNull());
+    expect([...list().querySelectorAll('.sidebar-label')].map((e) => e.textContent)).not.toContain('Pinned');
+    expect([...list().querySelectorAll('.chat-title')].map((e) => e.textContent)).toEqual(['First', 'Second']);
+    await waitFor(() => expect(saved().find((c: { id: string }) => c.id === 'second').pinned).toBeUndefined());
+  });
+});
+
+describe('testing the local server connection', () => {
+  it('reports a connection to LM Studio, then the friendlier offline message', async () => {
+    start();
+    await screen.findByRole('button', { name: /test-model/i });
+    await typist.click(button('Preferences'));
+    await typist.click(await screen.findByRole('tab', { name: 'General' }));
+
+    await typist.click(screen.getByRole('button', { name: 'Test connection' }));
+    expect((await screen.findByRole('status')).textContent).toBe('Connected · test-model');
+
+    server.goOffline();
+    await typist.click(screen.getByRole('button', { name: 'Test connection' }));
+    await waitFor(() =>
+      expect(screen.getByRole('status').textContent).toBe(
+        "Can't reach LM Studio. Is its server running on port 1234 with CORS enabled?",
+      ),
+    );
+  });
+
+  it('counts available models for an OpenAI-compatible server and clears the result when the URL changes', async () => {
+    start({ serverOptions: { openAiModels: ['first-model', 'second-model'] } });
+    await screen.findByRole('button', { name: /test-model/i });
+    await typist.click(button('Preferences'));
+    await typist.click(await screen.findByRole('tab', { name: 'General' }));
+
+    const backendField = screen.getByText('Backend').closest('.field') as HTMLElement;
+    await typist.click(within(backendField).getByRole('button', { name: 'OpenAI-compatible' }));
+    await typist.click(screen.getByRole('button', { name: 'Test connection' }));
+    expect((await screen.findByRole('status')).textContent).toBe('Connected · 2 models available');
+
+    const urlInput = screen.getByLabelText('Server URL') as HTMLInputElement;
+    await typist.clear(urlInput);
+    await typist.type(urlInput, 'http://127.0.0.1:8081');
+    await waitFor(() => expect(screen.queryByRole('status')).toBeNull());
+
+    server.goOffline();
+    await typist.click(screen.getByRole('button', { name: 'Test connection' }));
+    await waitFor(() =>
+      expect(screen.getByRole('status').textContent).toBe(
+        "Can't reach the local server at http://127.0.0.1:8081. Is it running with CORS enabled?",
+      ),
+    );
+  });
+});

@@ -4,6 +4,7 @@ import {
   ejectRemoteModel,
   getModelInfo,
   listAvailableModels,
+  listModelsErrorMessage,
   makeTokenCounter,
   offlineMessage,
 } from '../src/backend';
@@ -57,10 +58,10 @@ describe('offlineMessage', () => {
     expect(offlineMessage('lmstudio', 'http://127.0.0.1:1234')).toMatch(/LM Studio/);
     expect(offlineMessage('lmstudio', 'http://127.0.0.1:1234')).toMatch(/CORS/i);
     expect(offlineMessage('ollama', OLLAMA)).toBe(
-      `Can't reach Ollama at ${OLLAMA}. Start Ollama and allow CORS (set OLLAMA_ORIGINS=*).`,
+      `Can't reach Ollama at ${OLLAMA}. Is Ollama running with CORS enabled (OLLAMA_ORIGINS=*)?`,
     );
     expect(offlineMessage('openai', OPENAI)).toBe(
-      `Can't reach the local server at ${OPENAI}. Make sure it is running with CORS enabled.`,
+      `Can't reach the local server at ${OPENAI}. Is it running with CORS enabled?`,
     );
   });
 
@@ -68,12 +69,19 @@ describe('offlineMessage', () => {
     const defaultUrl = 'http://127.0.0.1:1234';
     const customUrl = 'http://127.0.0.1:4321';
     expect(offlineMessage('lmstudio', defaultUrl)).toBe(
-      "Can't reach LM Studio. Start its server on port 1234 and enable CORS.",
+      "Can't reach LM Studio. Is its server running on port 1234 with CORS enabled?",
     );
-    const custom = offlineMessage('lmstudio', customUrl);
-    expect(custom).toContain(customUrl);
-    expect(custom).toMatch(/CORS/i);
-    expect(custom).not.toContain('port 1234');
+    expect(offlineMessage('lmstudio', customUrl)).toBe(
+      `Can't reach LM Studio at ${customUrl}. Is its server running there with CORS enabled?`,
+    );
+  });
+});
+
+describe('listModelsErrorMessage', () => {
+  it('names the backend that could not list models', () => {
+    expect(listModelsErrorMessage('lmstudio')).toBe("Couldn't get the model list. Is LM Studio's server running?");
+    expect(listModelsErrorMessage('ollama')).toBe("Couldn't get the model list. Is Ollama running?");
+    expect(listModelsErrorMessage('openai')).toBe("Couldn't get the model list. Is your local server running?");
   });
 });
 
